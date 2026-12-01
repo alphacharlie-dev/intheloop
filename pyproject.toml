@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "intheloop"
+dynamic = ["version"]
+description = "Enforced approval, scenario coverage, and tamper-evident audit ledger on top of OpenCode and Claude Code."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+intheloop = "intheloop.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "intheloop.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["intheloop*"]
+
+[tool.setuptools.package-data]
+intheloop = ["skill/*.md", "skill/references/*.md", "adapters/*"]

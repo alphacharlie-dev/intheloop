@@ -1,0 +1,59 @@
+## ADDED Requirements
+
+### Requirement: Approve records exactly what was approved
+`intheloop approve <change>` SHALL validate the change with `openspec validate --strict`, then record, in `.intheloop/approvals/<change>.json` in the project: the change name, a SHA-256 hash for each file of the change folder, one hash over all of them, the OS user, the time, and the verification result (see below). Approve SHALL refuse a change that doesn't validate, naming OpenSpec's errors.
+
+#### Scenario: A valid change
+- **WHEN** the agent runs `intheloop approve add-dark-mode` on a change that validates
+- **THEN** the approval record exists, and approve prints `approved add-dark-mode (<first 8 hex of the hash>)` with the verification result
+
+#### Scenario: An invalid change
+- **WHEN** the change fails `openspec validate --strict`
+- **THEN** approve exits non-zero, prints OpenSpec's errors, and records nothing
+
+### Requirement: What does not void an approval
+An approval SHALL stay valid while the change files hash the same, ignoring two kinds of edit that belong to the build: the state of task checkboxes in `tasks.md` (`- [ ]` and `- [x]` hash alike), and the `## Decided without the user` section of `proposal.md`, from its heading to the next `## ` heading or the end. Any other edit to any file of the change, including adding or removing a file, SHALL void the approval.
+
+#### Scenario: Ticking tasks during the build
+- **WHEN** the agent ticks `- [x] 1.1` in `tasks.md` after approval
+- **THEN** the approval is still valid
+
+#### Scenario: Recording decisions before archive
+- **WHEN** the agent adds a `## Decided without the user` section to `proposal.md`
+- **THEN** the approval is still valid
+
+#### Scenario: Changing a requirement after approval
+- **WHEN** any requirement or scenario text in the change's specs is edited after approval
+- **THEN** the approval is void, and `intheloop verify`, `intheloop archive` and the edit gate all report `approval of <change> is void: <file> changed since <time>`
+
+### Requirement: The approval is checked against the user's own answer
+Approve SHALL look in the harness's own session record for the user's answer to the `Approve plan` question naming this change, given after the change files last changed. When the answer is `Approve`, the record SHALL say `verified: true`, with the session and the answer's time.
+
+#### Scenario: Approved in the popup
+- **WHEN** the user picked `Approve` in the popup for `add-dark-mode`, and the change has not changed since
+- **THEN** the record says `verified: true`
+
+### Requirement: An unverified approval still records, with its real reason
+When no matching `Approve` answer is found, approve SHALL still succeed. The record SHALL say `verified: false` with the precise reason: no session record to read, no approval question, an answer other than Approve, or the change was edited after the answer. Every later report SHALL show that stored reason.
+
+#### Scenario: Edited after the answer
+- **WHEN** the agent edited a spec after the user's `Approve`, then ran approve
+- **THEN** the record says `verified: false`, with the reason `the change was edited after the answer`, and every later report shows that reason, not a generic one
+
+#### Scenario: A harness with no readable record
+- **WHEN** the harness's session record can't be found or read
+- **THEN** the record says `verified: false`, with the reason `no session record to read`
+
+### Requirement: The session record is read narrowly
+Approve SHALL read only the question-tool entries of the harness's session record, and SHALL never print or store anything else from it.
+
+#### Scenario: Other content untouched
+- **WHEN** approve reads an OpenCode session that also holds code and messages
+- **THEN** the approval record holds only the session id, the question's answer and its time
+
+### Requirement: Re-approval after a revision
+Approving a change again SHALL replace its previous approval record. The previous record's hash and time SHALL be kept in the new record's `previous` list, so the ledger shows every revision.
+
+#### Scenario: The user asks for a change
+- **WHEN** the user answers `Change something`, the agent revises the change, the user approves, and the agent runs approve again
+- **THEN** the new record is valid, and its `previous` list holds the first approval's hash and time
