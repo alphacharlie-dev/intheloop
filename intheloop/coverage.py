@@ -47,7 +47,10 @@ def change_scenarios(root: pathlib.Path, change: str) -> list[dict[str, str]]:
     """Scenarios from the change's ADDED and MODIFIED delta specs via openspec show."""
     openspec_bin = shutil.which("openspec")
     if openspec_bin is None:
-        raise UsageError("openspec is not on PATH: install OpenSpec to read change scenarios")
+        raise UsageError(
+            "openspec is not on PATH: install it with "
+            "curl -fsSL https://openspec.dev/cli/install.sh | sh, then run intheloop verify again"
+        )
     try:
         proc = subprocess.run(
             [openspec_bin, "show", change, "--json", "--deltas-only"],

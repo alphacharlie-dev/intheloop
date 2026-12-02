@@ -15,11 +15,15 @@ Until a previous `~/.apprentice/` home is moved, the ledger SHALL be read and wr
 - **THEN** the ledger is read and appended at the previous location, and its chain stays intact
 
 ### Requirement: The record says how the change was made and checked
-Each record SHALL also hold `harness` (name and version), `models` (each model the harness used in the change's sessions, with its provider's host, or `unknown`), `verify` (ok, test command, exit code and scenario counts), `files` (each committed path with its SHA-256), `git` (commit and dirty, or a null commit and the reason), and intheloop's version.
+Each record SHALL also hold `harness` (name and the version from the approval's session record, or `unknown` if not stored — never from the command on `PATH`), `models` (each model used in the change's sessions, with its provider's host, or `unknown`), `verify` (ok, test command, exit code and scenario counts), `files` (each committed path with its SHA-256), `git` (commit and dirty, or null commit and reason), and intheloop's version.
 
 #### Scenario: Models from the session
 - **WHEN** the change was built in OpenCode with DeepSeek Flash
 - **THEN** the record's `models` lists the model `deepseek-flash` with the provider host `api.deepseek.com`
+
+#### Scenario: Harness version from the session record
+- **WHEN** the approval was read from a session whose record carries version `2.4.1`, while the CLI on `PATH` reports a different version or is absent
+- **THEN** the ledger record holds `harness.version` `2.4.1`; if the session record holds no version, it holds `unknown`
 
 ### Requirement: Deviations recorded
 Each record SHALL hold `deviations`: a list of `{what, time}` covering `--force` reasons, failed checks overridden, gate refusals, and approvals given more than once.

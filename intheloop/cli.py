@@ -27,9 +27,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument(
         "--harness",
         default=None,
-        help=f"Harness to configure ({', '.join(SUPPORTED_HARNESSES)}; default: the set-up harness when only one).",
+        help=f"Harness to configure ({', '.join(SUPPORTED_HARNESSES)}; default: recorded or sole set-up harness).",
     )
-    p_init.add_argument("--codegraph", action="store_true", help="Also index the project with codegraph.")
 
     sub.add_parser("check", help="Preflight check for the current project and harness.")
 
@@ -63,14 +62,21 @@ def _check_codegraph(root) -> tuple[bool, str, str | None]:
     import shutil
     import subprocess
 
-    if root is None:
-        return True, "no project (opt-in)", None
-    cg_dir = root / ".codegraph"
-    if not cg_dir.is_dir():
-        return True, "not indexed (opt-in)", None
     cg_bin = shutil.which("codegraph")
     if not cg_bin:
-        return True, "indexed (.codegraph/ present; codegraph not on PATH)", None
+        return False, "not found", "npx @colbymchenry/codegraph"
+    if root is None:
+        cg_ver = ""
+        try:
+            vp = subprocess.run([cg_bin, "--version"], capture_output=True, text=True, timeout=5)
+            if vp.returncode == 0:
+                cg_ver = vp.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return True, cg_ver or "installed", None
+    cg_dir = root / ".codegraph"
+    if not cg_dir.is_dir():
+        return False, "not indexed", "codegraph init"
     indexed_ts: float | None = None
     try:
         proc = subprocess.run([cg_bin, "status", "--json", str(root)], capture_output=True, text=True, timeout=10)
@@ -197,7 +203,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from . import project
             from .harness import display_name
 
-            res = project.init_project(args.dir, harness=args.harness, use_codegraph=args.codegraph)
+            res = project.init_project(args.dir, harness=args.harness)
             for note in res["notes"]:
                 print(f"note: {note}")
             print(f"ready: {res['root']}")

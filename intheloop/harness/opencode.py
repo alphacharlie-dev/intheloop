@@ -223,7 +223,7 @@ def check_harness(env: Mapping[str, str] | None = None) -> tuple[bool, str, str 
         return True, f"opencode ({ver})" if ver else "opencode", None
     if store_path(env) is not None:
         return True, "opencode", None
-    return False, "opencode not found", "install OpenCode"
+    return False, "opencode not found", "install OpenCode, or open OpenCode Desktop once"
 
 
 # --------------------------------------------------------------------------- session store reading
@@ -393,6 +393,40 @@ def _provider_hosts(env: Mapping[str, str] | None = None) -> dict[str, str]:
                 if isinstance(base_url, str) and base_url.strip():
                     hosts[pid] = extract_host(base_url)
     return hosts
+
+
+def session_version(
+    root: pathlib.Path,
+    session_id: str | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> str | None:
+    """Harness version recorded on the approval's session row in opencode.db, or None."""
+    if not session_id:
+        return None
+    store = store_path(env)
+    if store is None:
+        return None
+    try:
+        db = sqlite3.connect(f"file:{store}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        tables = _tables(db)
+        for table in ("session_v2", "session"):
+            if table not in tables:
+                continue
+            cols = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+            if not {"id", "version"} <= cols:
+                continue
+            row = db.execute(f"SELECT version FROM {table} WHERE id=?", (session_id,)).fetchone()
+            if row and isinstance(row[0], str) and row[0].strip():
+                return row[0].strip()
+        return None
+    except sqlite3.Error:
+        return None
+    finally:
+        db.close()
 
 
 def session_models(

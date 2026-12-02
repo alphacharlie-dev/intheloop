@@ -500,6 +500,44 @@ def _anthropic_host(env: Mapping[str, str] | None = None) -> str:
     return "api.anthropic.com"
 
 
+def session_version(
+    root: pathlib.Path,
+    session_id: str | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> str | None:
+    """Harness version recorded in the approval's Claude Code JSONL transcript, or None."""
+    if not session_id:
+        return None
+    files = _transcript_files(root, env)
+    if not files:
+        return None
+    targets = [f for f in files if f.stem == session_id] or files
+    found: str | None = None
+    for f in targets:
+        try:
+            with open(f, encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if '"version"' not in line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    if f.stem != session_id and obj.get("sessionId") != session_id:
+                        continue
+                    ver = obj.get("version")
+                    if isinstance(ver, str) and ver.strip():
+                        found = ver.strip()
+        except OSError:
+            continue
+        if found is not None:
+            return found
+    return None
+
+
 def session_models(
     root: pathlib.Path,
     session_id: str | None = None,

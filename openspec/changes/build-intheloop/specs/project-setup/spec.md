@@ -45,41 +45,49 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **THEN** the skill and the gate are gone, and every other line of the user's configuration is unchanged
 
 ### Requirement: Init makes a project ready
-`intheloop init [dir]` SHALL select the harness (`--harness`, or the sole set-up harness, else fail and ask for `--harness`), create the folder if needed, run `openspec init` with project scope, create `.intheloop/`, and outside git run `git init` and make a first commit. It SHALL NOT overwrite existing files, SHALL rename a legacy `.apprentice/` to `.intheloop/`, and SHALL name the recorded harness (`OpenCode` or `Claude Code`) in `next:`.
+`intheloop init [dir]` SHALL pick the harness (`--harness`, else the project's recorded harness, else the sole set-up harness, else fail), require `openspec` and `codegraph` on `PATH`, create the folder, run `openspec init` and `codegraph init`, create `.intheloop/`, and outside git run `git init` and make a first commit. It SHALL NOT overwrite files, SHALL rename `.apprentice/` to `.intheloop/`, and SHALL name the recorded harness (`OpenCode` or `Claude Code`) in `next:`.
 
 #### Scenario: A new project
 - **WHEN** the user runs `intheloop init ~/dev/notes-app` and the folder does not exist
-- **THEN** the folder holds `openspec/` and the harness's OpenSpec skills, it is a git repository with one commit, and intheloop prints the next step naming the recorded harness (`OpenCode` or `Claude Code`)
+- **THEN** the folder holds `openspec/`, the harness's OpenSpec skills, and a `.codegraph/` index listed in `.gitignore`, it is a git repository with one commit, and intheloop prints the next step naming the recorded harness (`OpenCode` or `Claude Code`)
 
 #### Scenario: Harness inferred from setup
 - **WHEN** only Claude Code has intheloop set up and the user runs `intheloop init ~/dev/notes-app` without `--harness`
 - **THEN** init configures OpenSpec for Claude Code, records `claude` in `.intheloop/project.json`, and prints `next:` naming `Claude Code`
 
+#### Scenario: Rerunning init in an existing project
+- **WHEN** both harnesses are set up, `.intheloop/project.json` already records `claude`, and the user reruns `intheloop init` without `--harness`
+- **THEN** init uses the recorded `claude` harness without asking for `--harness`
+
 #### Scenario: Harness ambiguous or not set up
-- **WHEN** both harnesses or neither harness have intheloop set up and the user runs `intheloop init ~/dev/notes-app` without `--harness`
+- **WHEN** both harnesses or neither harness have intheloop set up, the project records no harness, and the user runs `intheloop init ~/dev/notes-app` without `--harness`
 - **THEN** init exits non-zero asking the user to pass `--harness`, and creates nothing
 
 #### Scenario: An existing repository
 - **WHEN** the user runs `intheloop init` inside an existing git repository with commits
-- **THEN** OpenSpec is added, no new repository is created, and nothing is committed
+- **THEN** OpenSpec and CodeGraph are added, no new repository is created, and nothing is committed
 
 #### Scenario: A project folder from the previous name
 - **WHEN** the user runs `intheloop init` in a project that holds `.apprentice/` and no `.intheloop/`
 - **THEN** init renames `.apprentice/` to `.intheloop/`, and the project's records keep working
 
-### Requirement: CodeGraph is opt-in
-When the `codegraph` command is installed, `intheloop init --codegraph` SHALL also index the project (`codegraph init`). Without the flag, init SHALL NOT index, because indexing is the user's decision. `intheloop check` SHALL report whether the project is indexed, and whether its index is behind the last commit.
+### Requirement: CodeGraph is required
+`intheloop init` SHALL require `codegraph` on `PATH` and always index the project (`codegraph init`). If `codegraph` is missing, `init` SHALL fail before changing anything with the install command `npx @colbymchenry/codegraph`. `intheloop check` SHALL fail when `codegraph` is missing, when a project is not indexed, or when its index is behind the last commit.
 
 #### Scenario: Indexing at init
-- **WHEN** the user runs `intheloop init --codegraph` and `codegraph` is installed
+- **WHEN** the user runs `intheloop init` and `codegraph` is installed
 - **THEN** the project has a `.codegraph/` index, and `.codegraph/` is listed in `.gitignore`
 
-#### Scenario: CodeGraph not installed
-- **WHEN** the user runs `intheloop init --codegraph` and `codegraph` is not installed
-- **THEN** init completes without an index, and prints that `codegraph` is not installed
+#### Scenario: CodeGraph not installed at init
+- **WHEN** the user runs `intheloop init ~/dev/notes-app` and `codegraph` is not on `PATH`
+- **THEN** init exits non-zero with `codegraph is not on PATH: install it with npx @colbymchenry/codegraph, then run intheloop init again`, and creates nothing
+
+#### Scenario: CodeGraph missing or unindexed at check
+- **WHEN** `codegraph` is missing from `PATH`, or the project has no `.codegraph/` folder
+- **THEN** check fails with `npx @colbymchenry/codegraph` or `codegraph init` as the fix
 
 ### Requirement: Check names a fix for each problem
-`intheloop check` SHALL check Python, git (`user.name` and `user.email`), `openspec`, the harness, the installed skill and gate, and OpenSpec in the project. OpenCode SHALL count as found when either the `opencode` command or its session store exists, showing only any found CLI version (never a "tested" version). Each problem SHALL include its fix; check SHALL exit 0 only when all pass, and SHALL never print secrets or personal data.
+`intheloop check` SHALL check Python, git (`user.name` and `user.email`), `openspec`, the harness, CodeGraph, the installed skill and gate, and OpenSpec in the project. OpenCode SHALL count as found when either `opencode` or its session store exists, showing only any found CLI version (never a "tested" version). Each problem SHALL include its fix; check SHALL exit 0 only when all pass, and SHALL never print secrets or personal data.
 
 #### Scenario: Git identity missing
 - **WHEN** git has no `user.email`
@@ -92,6 +100,10 @@ When the `codegraph` command is installed, `intheloop init --codegraph` SHALL al
 #### Scenario: OpenCode Desktop without the CLI
 - **WHEN** the project uses OpenCode, `opencode` is not on `PATH`, and OpenCode's session store exists
 - **THEN** check reports the harness as ok (`opencode`) without a CLI version
+
+#### Scenario: Fresh Desktop-only OpenCode install
+- **WHEN** neither `opencode` nor OpenCode's session store exists
+- **THEN** check fails with `install OpenCode, or open OpenCode Desktop once` as the fix
 
 #### Scenario: Harness version shown without a tested version
 - **WHEN** the harness CLI is installed

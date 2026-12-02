@@ -185,7 +185,10 @@ def active_approvals(root: pathlib.Path) -> list[dict[str, Any]]:
 def validate_change(root: pathlib.Path, change: str) -> None:
     openspec_bin = shutil.which("openspec")
     if openspec_bin is None:
-        raise UsageError("openspec is not on PATH: install OpenSpec, then approve again")
+        raise UsageError(
+            "openspec is not on PATH: install it with "
+            "curl -fsSL https://openspec.dev/cli/install.sh | sh, then approve again"
+        )
     try:
         proc = subprocess.run(
             [openspec_bin, "validate", change, "--strict"],

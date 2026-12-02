@@ -137,7 +137,10 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
 
     openspec_bin = shutil.which("openspec")
     if openspec_bin is None:
-        raise UsageError("openspec is not on PATH: install OpenSpec to archive changes")
+        raise UsageError(
+            "openspec is not on PATH: install it with "
+            "curl -fsSL https://openspec.dev/cli/install.sh | sh, then run intheloop archive again"
+        )
     arch_proc = subprocess.run(
         [openspec_bin, "archive", change, "--yes"],
         cwd=root, capture_output=True, text=True, timeout=60,
@@ -154,7 +157,7 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
     meta = project_mod.read_project(root)
     harness_name = str(meta.get("harness") or "opencode")
     adapter = get_adapter(harness_name)
-    h_ver = adapter.harness_version() or "unknown"
+    h_ver = adapter.session_version(root, app_rec.get("session")) or "unknown"
     raw_models = adapter.session_models(root, app_rec.get("session"))
     models = [
         {"model": str(m.get("model") or "unknown"), "host": ledger_mod.extract_host(m.get("host"))}

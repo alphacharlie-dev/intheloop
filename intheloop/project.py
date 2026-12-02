@@ -220,15 +220,18 @@ def _ensure_gitignore(target: pathlib.Path) -> None:
 def init_project(
     directory: str = ".",
     harness: str | None = None,
-    use_codegraph: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     from .harness import installed_harnesses
 
     check_platform()
     target = pathlib.Path(directory).expanduser().resolve()
+    existing_meta = read_project(target) if target.is_dir() else {}
+    recorded = existing_meta.get("harness")
     if harness is not None:
         check_harness(harness)
+    elif isinstance(recorded, str) and recorded:
+        harness = check_harness(recorded)
     else:
         installed = installed_harnesses(target, env)
         if len(installed) == 1:
@@ -246,7 +249,16 @@ def init_project(
 
     openspec_bin = shutil.which("openspec")
     if openspec_bin is None:
-        raise UsageError("openspec is not on PATH: install OpenSpec, then run `intheloop init` again")
+        raise UsageError(
+            "openspec is not on PATH: install it with "
+            "curl -fsSL https://openspec.dev/cli/install.sh | sh, then run intheloop init again"
+        )
+    cg_bin = shutil.which("codegraph")
+    if cg_bin is None:
+        raise UsageError(
+            "codegraph is not on PATH: install it with npx @colbymchenry/codegraph, "
+            "then run intheloop init again"
+        )
 
     target.mkdir(parents=True, exist_ok=True)
     existing_repo = _in_git_repo(target)
@@ -272,17 +284,12 @@ def init_project(
     _ensure_gitignore(target)
 
     indexed = False
-    if use_codegraph:
-        cg = shutil.which("codegraph")
-        if cg is None:
-            notes.append("codegraph is not installed; skipped indexing")
-        else:
-            cg_proc = subprocess.run([cg, "init", "--yes"], cwd=target, capture_output=True, text=True, timeout=120)
-            if cg_proc.returncode == 0:
-                indexed = True
-            else:
-                detail = (cg_proc.stderr or cg_proc.stdout).strip()
-                notes.append(f"codegraph init failed: {detail[:200]}")
+    cg_proc = subprocess.run([cg_bin, "init", "--yes"], cwd=target, capture_output=True, text=True, timeout=120)
+    if cg_proc.returncode == 0:
+        indexed = True
+    else:
+        detail = (cg_proc.stderr or cg_proc.stdout).strip()
+        raise UsageError(f"codegraph init failed: {detail[:200]}")
 
     committed = False
     if not existing_repo:

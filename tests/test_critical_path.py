@@ -103,6 +103,12 @@ class CriticalPathTest(unittest.TestCase):
             self.assertEqual(r_aud.returncode, 0, r_aud.stderr + r_aud.stdout)
             self.assertIn("chain intact", r_aud.stdout)
             self.assertIn("add-greeting", r_aud.stdout)
+            # Without a session record, archive must record "unknown" (never PATH CLI version)
+            r_aud_json = self._run("ledger", "audit", "--project", str(proj), "--json", cwd=proj, env=env)
+            self.assertEqual(r_aud_json.returncode, 0, r_aud_json.stderr)
+            import json
+            aud_data = json.loads(r_aud_json.stdout)
+            self.assertEqual(aud_data["changes"][-1]["harness"]["version"], "unknown")
 
     def test_legacy_apprentice_project(self) -> None:
         # A project folder made under the previous name (.apprentice/, no .intheloop/):
@@ -170,10 +176,12 @@ class CriticalPathTest(unittest.TestCase):
             r_init_claude = self._run("init", str(proj_claude), cwd=base, env=env)
             self.assertEqual(r_init_claude.returncode, 0, r_init_claude.stderr + r_init_claude.stdout)
             self.assertIn("in Claude Code", r_init_claude.stdout)
+            self.assertTrue((proj_claude / ".codegraph").is_dir())
             meta = json.loads((proj_claude / ".intheloop" / "project.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["harness"], "claude")
 
-            # 3. Both harnesses set up: init without --harness fails; with --harness opencode works
+            # 3. Both harnesses set up: init without --harness fails on new folder,
+            #    succeeds on existing project using its recorded harness, and rejects --codegraph
             r_setup_oc = self._run("setup", "--harness", "opencode", "--yes", cwd=base, env=env)
             self.assertEqual(r_setup_oc.returncode, 0, r_setup_oc.stderr + r_setup_oc.stdout)
             proj_both = base / "proj-both"
@@ -182,21 +190,79 @@ class CriticalPathTest(unittest.TestCase):
             self.assertIn("--harness", r_both.stderr)
             self.assertFalse(proj_both.exists())
 
+            r_rerun = self._run("init", str(proj_claude), cwd=base, env=env)
+            self.assertEqual(r_rerun.returncode, 0, r_rerun.stderr + r_rerun.stdout)
+            self.assertIn("in Claude Code", r_rerun.stdout)
+
+            r_flag = self._run("init", str(proj_both), "--harness", "opencode", "--codegraph", cwd=base, env=env)
+            self.assertNotEqual(r_flag.returncode, 0)
+
             r_init_oc = self._run("init", str(proj_both), "--harness", "opencode", cwd=base, env=env)
             self.assertEqual(r_init_oc.returncode, 0, r_init_oc.stderr + r_init_oc.stdout)
             self.assertIn("in OpenCode", r_init_oc.stdout)
+            self.assertTrue((proj_both / ".codegraph").is_dir())
 
-            # 4. check with OpenCode Desktop session store only (no opencode CLI on PATH)
+            # 4. Missing codegraph / openspec at init & check
+            bin_no_cg = base / "bin-no-cg"
+            bin_no_cg.mkdir()
+            for tool in ("git", "openspec"):
+                real = shutil.which(tool)
+                if real:
+                    os.symlink(real, bin_no_cg / tool)
+            env_no_cg = {**env, "PATH": str(bin_no_cg)}
+            proj_no_cg = base / "proj-no-cg"
+            r_init_no_cg = self._run("init", str(proj_no_cg), "--harness", "opencode", cwd=base, env=env_no_cg)
+            self.assertNotEqual(r_init_no_cg.returncode, 0)
+            self.assertIn(
+                "codegraph is not on PATH: install it with npx @colbymchenry/codegraph, then run intheloop init again",
+                r_init_no_cg.stderr,
+            )
+            self.assertFalse(proj_no_cg.exists())
+
+            r_check_no_cg = self._run("check", cwd=proj_both, env=env_no_cg)
+            self.assertNotEqual(r_check_no_cg.returncode, 0)
+            self.assertIn("[fail] codegraph: not found — fix: npx @colbymchenry/codegraph", r_check_no_cg.stdout)
+
+            bin_no_os = base / "bin-no-os"
+            bin_no_os.mkdir()
+            for tool in ("git", "codegraph"):
+                real = shutil.which(tool)
+                if real:
+                    os.symlink(real, bin_no_os / tool)
+            env_no_os = {**env, "PATH": str(bin_no_os)}
+            proj_no_os = base / "proj-no-os"
+            r_init_no_os = self._run("init", str(proj_no_os), "--harness", "opencode", cwd=base, env=env_no_os)
+            self.assertNotEqual(r_init_no_os.returncode, 0)
+            self.assertIn(
+                "openspec is not on PATH: install it with curl -fsSL https://openspec.dev/cli/install.sh | sh, then run intheloop init again",
+                r_init_no_os.stderr,
+            )
+            self.assertFalse(proj_no_os.exists())
+
+            # Unindexed project fails check with `codegraph init`
+            shutil.rmtree(proj_claude / ".codegraph")
+            r_unindexed = self._run("check", cwd=proj_claude, env=env)
+            self.assertNotEqual(r_unindexed.returncode, 0)
+            self.assertIn("[fail] codegraph: not indexed — fix: codegraph init", r_unindexed.stdout)
+            self.assertNotIn("opt-in", r_unindexed.stdout)
+
+            # 5. check with OpenCode Desktop session store only (no opencode CLI on PATH)
             bin_dir = base / "bin"
             bin_dir.mkdir()
             for tool in ("git", "openspec"):
                 real = shutil.which(tool)
                 if real:
                     os.symlink(real, bin_dir / tool)
+            fake_cg = bin_dir / "codegraph"
+            fake_cg.write_text("#!/bin/sh\necho 1.6.5\n", encoding="utf-8")
+            fake_cg.chmod(fake_cg.stat().st_mode | stat.S_IEXEC)
             env_desktop = {**env, "PATH": str(bin_dir)}
             r_missing = self._run("check", cwd=proj_both, env=env_desktop)
             self.assertNotEqual(r_missing.returncode, 0)
-            self.assertIn("[fail] harness: opencode not found", r_missing.stdout)
+            self.assertIn(
+                "[fail] harness: opencode not found — fix: install OpenCode, or open OpenCode Desktop once",
+                r_missing.stdout,
+            )
 
             store = pathlib.Path(env["XDG_DATA_HOME"]) / "opencode" / "opencode.db"
             store.parent.mkdir(parents=True, exist_ok=True)
@@ -206,7 +272,7 @@ class CriticalPathTest(unittest.TestCase):
             self.assertIn("[ok]   harness: opencode\n", r_desktop.stdout)
             self.assertNotIn("tested", r_desktop.stdout)
 
-            # 5. check with opencode CLI shows version found and no "tested" version
+            # 6. check with opencode CLI shows version found and no "tested" version
             fake_oc = bin_dir / "opencode"
             fake_oc.write_text("#!/bin/sh\necho 1.19.6\n", encoding="utf-8")
             fake_oc.chmod(fake_oc.stat().st_mode | stat.S_IEXEC)
@@ -214,6 +280,49 @@ class CriticalPathTest(unittest.TestCase):
             self.assertEqual(r_cli.returncode, 0, r_cli.stdout + r_cli.stderr)
             self.assertIn("[ok]   harness: opencode (1.19.6)\n", r_cli.stdout)
             self.assertNotIn("tested", r_cli.stdout)
+
+    def test_session_version_from_session_records(self) -> None:
+        import json
+        import sqlite3
+        from intheloop.harness import claude, opencode
+
+        with tempfile.TemporaryDirectory(prefix="intheloop-sessver-") as tmp:
+            base = pathlib.Path(tmp)
+            env = self._env(base)
+            proj = base / "app"
+            proj.mkdir()
+
+            # OpenCode: session_v2 version column
+            db_path = pathlib.Path(env["XDG_DATA_HOME"]) / "opencode" / "opencode.db"
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            con = sqlite3.connect(db_path)
+            con.execute("CREATE TABLE session_v2 (id TEXT, directory TEXT, version TEXT)")
+            con.execute("INSERT INTO session_v2 VALUES ('ses_v2', ?, '2.4.1')", (str(proj),))
+            con.execute("INSERT INTO session_v2 VALUES ('ses_empty', ?, '')", (str(proj),))
+            con.commit()
+            con.close()
+
+            self.assertEqual(opencode.session_version(proj, "ses_v2", env=env), "2.4.1")
+            self.assertIsNone(opencode.session_version(proj, "ses_empty", env=env))
+            self.assertIsNone(opencode.session_version(proj, None, env=env))
+
+            # Claude Code: JSONL top-level version field
+            slug = os.path.realpath(proj).replace("/", "-")
+            cdir = pathlib.Path(env["HOME"]) / ".claude" / "projects" / slug
+            cdir.mkdir(parents=True, exist_ok=True)
+            (cdir / "sess-abc.jsonl").write_text(
+                json.dumps({"type": "queue-operation", "sessionId": "sess-abc"}) + "\n"
+                + json.dumps({"type": "user", "sessionId": "sess-abc", "version": "2.1.330"}) + "\n",
+                encoding="utf-8",
+            )
+            (cdir / "sess-nover.jsonl").write_text(
+                json.dumps({"type": "user", "sessionId": "sess-nover"}) + "\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(claude.session_version(proj, "sess-abc", env=env), "2.1.330")
+            self.assertIsNone(claude.session_version(proj, "sess-nover", env=env))
+            self.assertIsNone(claude.session_version(proj, None, env=env))
 
 
 if __name__ == "__main__":
