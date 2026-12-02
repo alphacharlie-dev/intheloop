@@ -68,6 +68,7 @@ Before hashing:
 Everything else is hashed byte for byte, with the file list sorted. Port `file_digests` and `change_hash` from apprentice v1's `approval.py`, adding the normalisation.
 
 ### Reading the harness's record of the user's answer
+- **Which harness:** `approve` detects the running harness from environment variables first (`CLAUDECODE=1` for Claude Code; `OPENCODE=1` or `OPENCODE_SESSION_ID` for OpenCode). If neither is set, it tries each harness that has intheloop set up and uses the one whose session record holds a verified `Approve` answer. Only if neither works does it fall back to `.intheloop/project.json`'s default harness. The approval record stores `harness`, and `archive` reads the harness name, version, and models from that harness and session (falling back to `project.json` for older approval records without `harness`).
 - **OpenCode:** port apprentice v1's `approval.py` reader. That's `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME`), tables `session_v2` and `session_part`, question parts with `$.name = 'question'`, sessions whose directory is the project or a folder above it. Fix apprentice v1's bug: report the stored reason, not "no session to read". Models used come from the same session's messages (`model.id` and `model.providerID`). The provider's host comes from the harness config's `baseURL` for that provider, or a known default. Keys are never read. The harness version recorded at archive comes from the approval session's `version` column in `session_v2` / `session` (or `unknown`), never from `opencode` on `PATH`.
 - **Claude Code:** transcripts are JSONL files under `~/.claude/projects/<the project path with / replaced by ->/`. The answer is the `AskUserQuestion` tool result whose question is `Approve plan`. Models come from the assistant messages' `model` field. The host is `api.anthropic.com`, unless the harness's settings name another base URL. The harness version recorded at archive comes from the approval transcript's top-level `version` field (or `unknown`), never from `claude` on `PATH`.
 - Both: read-only SQLite connections and line-by-line JSON parsing, keeping only the fields needed.
@@ -75,8 +76,8 @@ Everything else is hashed byte for byte, with the file list sorted. Port `file_d
 ### Where state lives
 | File | What | In git |
 |---|---|---|
-| `.intheloop/approvals/<change>.json` | the approval record | yes |
-| `.intheloop/project.json` | the test command, and the harness the project was set up for | yes |
+| `.intheloop/approvals/<change>.json` | the approval record (including the harness it was read from) | yes |
+| `.intheloop/project.json` | the test command, and the default harness | yes |
 | `.intheloop/gate.log` | refusals | no (`init` adds it to `.gitignore`) |
 | `$INTHELOOP_HOME/ledger.jsonl` | the audit ledger, shared by all projects | not in a project |
 

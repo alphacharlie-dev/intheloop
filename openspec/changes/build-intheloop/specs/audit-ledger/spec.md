@@ -15,7 +15,7 @@ Until a previous `~/.apprentice/` home is moved, the ledger SHALL be read and wr
 - **THEN** the ledger is read and appended at the previous location, and its chain stays intact
 
 ### Requirement: The record says how the change was made and checked
-Each record SHALL also hold `harness` (name and the version from the approval's session record, or `unknown` if not stored — never from the command on `PATH`), `models` (each model used in the change's sessions, with its provider's host, or `unknown`), `verify` (ok, test command, exit code and scenario counts), `files` (each committed path with its SHA-256), `git` (commit and dirty, or null commit and reason), and intheloop's version.
+Each record SHALL hold `harness` (from the approval record, falling back to `.intheloop/project.json`, with the version from its approval session or `unknown` — never from `PATH`), `models` (each model used in that session with its provider host, or `unknown`), `verify` (ok, test command, exit code, scenario counts), `files` (committed paths and SHA-256s), `git` (commit and dirty, or null commit and reason), and intheloop's version.
 
 #### Scenario: Models from the session
 - **WHEN** the change was built in OpenCode with DeepSeek Flash

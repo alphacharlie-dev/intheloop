@@ -46,6 +46,18 @@ def display_name(harness: str) -> str:
     return HARNESS_DISPLAY_NAMES.get(harness, harness)
 
 
+def detect_harness(env: Mapping[str, str] | None = None) -> str | None:
+    """Return the harness running the current process from its environment, or None."""
+    source = os.environ if env is None else env
+    is_claude = source.get("CLAUDECODE") == "1"
+    is_opencode = source.get("OPENCODE") == "1" or bool(source.get("OPENCODE_SESSION_ID"))
+    if is_claude and not is_opencode:
+        return "claude"
+    if is_opencode and not is_claude:
+        return "opencode"
+    return None
+
+
 def installed_harnesses(
     project: pathlib.Path | None = None,
     env: Mapping[str, str] | None = None,

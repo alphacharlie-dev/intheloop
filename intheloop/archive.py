@@ -155,7 +155,7 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
     git_info, committed_files = _commit_change(root, change, short_hash)
 
     meta = project_mod.read_project(root)
-    harness_name = str(meta.get("harness") or "opencode")
+    harness_name = str(app_rec.get("harness") or meta.get("harness") or "opencode")
     adapter = get_adapter(harness_name)
     h_ver = adapter.session_version(root, app_rec.get("session")) or "unknown"
     raw_models = adapter.session_models(root, app_rec.get("session"))

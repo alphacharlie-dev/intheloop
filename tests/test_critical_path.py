@@ -201,6 +201,8 @@ class CriticalPathTest(unittest.TestCase):
             self.assertEqual(r_init_oc.returncode, 0, r_init_oc.stderr + r_init_oc.stdout)
             self.assertIn("in OpenCode", r_init_oc.stdout)
             self.assertTrue((proj_both / ".codegraph").is_dir())
+            self.assertTrue((proj_both / ".claude" / "skills").is_dir())
+            self.assertTrue((proj_both / ".agents" / "skills").is_dir())
 
             # 4. Missing codegraph / openspec at init & check
             bin_no_cg = base / "bin-no-cg"
@@ -323,6 +325,114 @@ class CriticalPathTest(unittest.TestCase):
             self.assertEqual(claude.session_version(proj, "sess-abc", env=env), "2.1.330")
             self.assertIsNone(claude.session_version(proj, "sess-nover", env=env))
             self.assertIsNone(claude.session_version(proj, None, env=env))
+
+    def test_per_approval_harness_and_failed_codegraph_recovery(self) -> None:
+        import json
+        import shutil
+        import stat
+        import time
+
+        with tempfile.TemporaryDirectory(prefix="intheloop-switch-") as tmp:
+            base = pathlib.Path(tmp)
+            env = self._env(base)
+            subprocess.run(["git", "config", "--global", "user.name", "Trial User"], env=env, check=True)
+            subprocess.run(["git", "config", "--global", "user.email", "trial@example.com"], env=env, check=True)
+
+            # Set up both harnesses
+            self.assertEqual(self._run("setup", "--harness", "opencode", "--yes", cwd=base, env=env).returncode, 0)
+            self.assertEqual(self._run("setup", "--harness", "claude", "--yes", cwd=base, env=env).returncode, 0)
+
+            # 1. Failed codegraph init leaves partial setup, and rerunning init finishes the job
+            bin_bad_cg = base / "bin-bad-cg"
+            bin_bad_cg.mkdir()
+            for tool in ("git", "openspec"):
+                real = shutil.which(tool)
+                if real:
+                    os.symlink(real, bin_bad_cg / tool)
+            bad_cg = bin_bad_cg / "codegraph"
+            bad_cg.write_text("#!/bin/sh\necho 'boom' >&2\nexit 1\n", encoding="utf-8")
+            bad_cg.chmod(bad_cg.stat().st_mode | stat.S_IEXEC)
+            env_bad_cg = {**env, "PATH": f"{bin_bad_cg}:{env['PATH']}"}
+
+            proj = base / "switch-app"
+            r_fail = self._run("init", str(proj), "--harness", "opencode", cwd=base, env=env_bad_cg)
+            self.assertNotEqual(r_fail.returncode, 0)
+            self.assertIn("OpenSpec and .intheloop/ are already in place", r_fail.stderr)
+            self.assertIn("intheloop init", r_fail.stderr)
+            self.assertTrue((proj / "openspec").is_dir())
+            self.assertTrue((proj / ".intheloop" / "project.json").is_file())
+            self.assertFalse((proj / ".git").exists())
+
+            # Rerunning init with working codegraph (without --harness) finishes the job
+            r_recover = self._run("init", str(proj), cwd=base, env=env)
+            self.assertEqual(r_recover.returncode, 0, r_recover.stderr + r_recover.stdout)
+            self.assertTrue((proj / ".codegraph").is_dir())
+            self.assertTrue((proj / ".git").is_dir())
+            log_out = subprocess.run(["git", "log", "-1", "--oneline"], cwd=proj, capture_output=True, text=True, check=True)
+            self.assertIn("init: intheloop project", log_out.stdout)
+
+            # 2. Project initialized as opencode, but approved in Claude Code
+            cdir = proj / "openspec" / "changes" / "add-ping"
+            (cdir / "specs" / "ping").mkdir(parents=True)
+            (cdir / "proposal.md").write_text("## Why\nPing.\n\n## What Changes\n- Add ping.\n", encoding="utf-8")
+            (cdir / "tasks.md").write_text("## 1. Ping\n- [ ] 1.1 Implement ping()\n", encoding="utf-8")
+            (cdir / "specs" / "ping" / "spec.md").write_text(
+                "## ADDED Requirements\n\n### Requirement: Ping\nThe module SHALL return pong.\n\n"
+                "#### Scenario: Returns pong\n- **WHEN** ping() is called\n- **THEN** it returns pong\n",
+                encoding="utf-8",
+            )
+
+            # Write a Claude Code transcript with an Approve answer after file mtime
+            slug = os.path.realpath(proj).replace("/", "-")
+            tdir = pathlib.Path(env["HOME"]) / ".claude" / "projects" / slug
+            tdir.mkdir(parents=True, exist_ok=True)
+            ans_ts = int(time.time() * 1000) + 5000
+            (tdir / "sess-claude-1.jsonl").write_text(
+                json.dumps({
+                    "type": "user",
+                    "sessionId": "sess-claude-1",
+                    "version": "2.1.99",
+                    "timestamp": ans_ts,
+                    "toolUseResult": {
+                        "questions": [{"header": "Approve plan", "question": "Approve add-ping?"}],
+                        "answers": {"Approve add-ping?": "Approve"},
+                    },
+                }) + "\n"
+                + json.dumps({
+                    "type": "assistant",
+                    "sessionId": "sess-claude-1",
+                    "message": {"model": "claude-sonnet-4-6"},
+                }) + "\n",
+                encoding="utf-8",
+            )
+
+            # Approve without env vars -> probes set-up harnesses and finds Claude Code's answer
+            env_clean = {k: v for k, v in env.items() if k not in ("CLAUDECODE", "OPENCODE", "OPENCODE_SESSION_ID")}
+            r_app = self._run("approve", "add-ping", cwd=proj, env=env_clean)
+            self.assertEqual(r_app.returncode, 0, r_app.stderr + r_app.stdout)
+            self.assertIn("verified", r_app.stdout)
+            app_rec = json.loads((proj / ".intheloop" / "approvals" / "add-ping.json").read_text(encoding="utf-8"))
+            self.assertEqual(app_rec["harness"], "claude")
+            self.assertTrue(app_rec["verified"])
+
+            # Add passing test and archive -> ledger records claude, version 2.1.99, and claude-sonnet-4-6
+            (proj / "tests").mkdir()
+            (proj / "tests" / "test_ping.py").write_text(
+                "import unittest\nclass TestPing(unittest.TestCase):\n"
+                "    # scenario: Ping/Returns pong\n"
+                "    def test_pong(self):\n        self.assertEqual('pong', 'pong')\n",
+                encoding="utf-8",
+            )
+            r_ver = self._run("verify", "add-ping", "--cmd", f"{sys.executable} -m unittest discover -s tests", cwd=proj, env=env_clean)
+            self.assertEqual(r_ver.returncode, 0, r_ver.stderr + r_ver.stdout)
+            r_arc = self._run("archive", "add-ping", cwd=proj, env=env_clean)
+            self.assertEqual(r_arc.returncode, 0, r_arc.stderr + r_arc.stdout)
+
+            r_aud = self._run("ledger", "audit", "--project", str(proj), "--json", cwd=proj, env=env_clean)
+            self.assertEqual(r_aud.returncode, 0, r_aud.stderr)
+            entry = json.loads(r_aud.stdout)["changes"][-1]
+            self.assertEqual(entry["harness"], {"name": "claude", "version": "2.1.99"})
+            self.assertEqual(entry["models"], [{"model": "claude-sonnet-4-6", "host": "api.anthropic.com"}])
 
 
 if __name__ == "__main__":

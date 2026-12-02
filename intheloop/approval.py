@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from . import UsageError
-from .harness import get_adapter
+from .harness import detect_harness, get_adapter, installed_harnesses
 from .project import metadata_dir, read_project
 
 HEADER = "Approve plan"
@@ -209,16 +209,43 @@ def _current_user() -> str:
         return "unknown"
 
 
-def approve_change(root: pathlib.Path, change: str) -> dict[str, Any]:
+def _verify_with_harness(
+    root: pathlib.Path,
+    change: str,
+    edited_ms: int,
+    default_harness: str,
+    env: Mapping[str, str] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    detected = detect_harness(env)
+    if detected is not None:
+        return detected, get_adapter(detected).verify_approval(root, change, edited_ms, env=env)
+
+    checked: dict[str, dict[str, Any]] = {}
+    for candidate in installed_harnesses(root, env):
+        res = get_adapter(candidate).verify_approval(root, change, edited_ms, env=env)
+        checked[candidate] = res
+        if res.get("verified"):
+            return candidate, res
+
+    if default_harness in checked:
+        return default_harness, checked[default_harness]
+    return default_harness, get_adapter(default_harness).verify_approval(root, change, edited_ms, env=env)
+
+
+def approve_change(
+    root: pathlib.Path,
+    change: str,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     validate_change(root, change)
     digests = file_digests(root, change)
     digest = change_hash(digests)
     edited_ms = latest_edit_ms(root, change)
 
     meta = read_project(root)
-    harness_name = str(meta.get("harness") or "opencode")
-    adapter = get_adapter(harness_name)
-    check = adapter.verify_approval(root, change, edited_ms)
+    default_harness = str(meta.get("harness") or "opencode")
+    harness_name, check = _verify_with_harness(root, change, edited_ms, default_harness, env=env)
 
     previous: list[dict[str, str]] = []
     try:
@@ -234,6 +261,7 @@ def approve_change(root: pathlib.Path, change: str) -> dict[str, Any]:
     now_iso = dt.datetime.now().isoformat(timespec="seconds")
     record: dict[str, Any] = {
         "change": change,
+        "harness": harness_name,
         "files": digests,
         "hash": digest,
         "user": _current_user(),

@@ -45,7 +45,7 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **THEN** the skill and the gate are gone, and every other line of the user's configuration is unchanged
 
 ### Requirement: Init makes a project ready
-`intheloop init [dir]` SHALL pick the harness (`--harness`, else the project's recorded harness, else the sole set-up harness, else fail), require `openspec` and `codegraph` on `PATH`, create the folder, run `openspec init` and `codegraph init`, create `.intheloop/`, and outside git run `git init` and make a first commit. It SHALL NOT overwrite files, SHALL rename `.apprentice/` to `.intheloop/`, and SHALL name the recorded harness (`OpenCode` or `Claude Code`) in `next:`.
+`intheloop init [dir]` SHALL pick the default harness (`--harness`, else recorded, else sole set-up harness, else fail), require `openspec` and `codegraph` on `PATH`, create the folder, run `openspec init` (for both harnesses when both are set up, else the chosen one) and `codegraph init`, create `.intheloop/`, and outside git run `git init` and commit. It SHALL NOT overwrite files, SHALL rename `.apprentice/`, and SHALL name the recorded harness in `next:`.
 
 #### Scenario: A new project
 - **WHEN** the user runs `intheloop init ~/dev/notes-app` and the folder does not exist
@@ -72,7 +72,7 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **THEN** init renames `.apprentice/` to `.intheloop/`, and the project's records keep working
 
 ### Requirement: CodeGraph is required
-`intheloop init` SHALL require `codegraph` on `PATH` and always index the project (`codegraph init`). If `codegraph` is missing, `init` SHALL fail before changing anything with the install command `npx @colbymchenry/codegraph`. `intheloop check` SHALL fail when `codegraph` is missing, when a project is not indexed, or when its index is behind the last commit.
+`intheloop init` SHALL require `codegraph` on `PATH` and run `codegraph init` (600s timeout). If `codegraph` is missing, `init` SHALL fail before changing anything with `npx @colbymchenry/codegraph`. If `codegraph init` fails or times out, `init` SHALL report that OpenSpec and `.intheloop/` are in place before the first commit and rerunning `intheloop init` finishes the job. `check` SHALL fail if missing, unindexed, or behind HEAD.
 
 #### Scenario: Indexing at init
 - **WHEN** the user runs `intheloop init` and `codegraph` is installed
@@ -81,6 +81,10 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 #### Scenario: CodeGraph not installed at init
 - **WHEN** the user runs `intheloop init ~/dev/notes-app` and `codegraph` is not on `PATH`
 - **THEN** init exits non-zero with `codegraph is not on PATH: install it with npx @colbymchenry/codegraph, then run intheloop init again`, and creates nothing
+
+#### Scenario: CodeGraph init fails or times out
+- **WHEN** `codegraph init` exits non-zero or exceeds 600 seconds during `intheloop init`
+- **THEN** init exits non-zero with a clear message stating that OpenSpec and `.intheloop/` are already in place before the first git commit and that running `intheloop init` again after fixing the problem finishes the job; rerunning `intheloop init` after the fix indexes the project and makes the first git commit
 
 #### Scenario: CodeGraph missing or unindexed at check
 - **WHEN** `codegraph` is missing from `PATH`, or the project has no `.codegraph/` folder

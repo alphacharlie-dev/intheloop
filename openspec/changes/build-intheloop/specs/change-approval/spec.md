@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Approve records exactly what was approved
-`intheloop approve <change>` SHALL validate the change with `openspec validate --strict`, then record, in `.intheloop/approvals/<change>.json` in the project: the change name, a SHA-256 hash for each file of the change folder, one hash over all of them, the OS user, the time, and the verification result (see below). Approve SHALL refuse a change that doesn't validate, naming OpenSpec's errors.
+`intheloop approve <change>` SHALL validate the change with `openspec validate --strict`, then record, in `.intheloop/approvals/<change>.json` in the project: the change name, the harness the approval was read from, a SHA-256 hash for each file of the change folder, one hash over all of them, the OS user, the time, and the verification result (see below). Approve SHALL refuse a change that doesn't validate, naming OpenSpec's errors.
 
 #### Scenario: A valid change
 - **WHEN** the agent runs `intheloop approve add-dark-mode` on a change that validates
@@ -27,11 +27,15 @@ An approval SHALL stay valid while the change files hash the same, ignoring two 
 - **THEN** the approval is void, and `intheloop verify`, `intheloop archive` and the edit gate all report `approval of <change> is void: <file> changed since <time>`
 
 ### Requirement: The approval is checked against the user's own answer
-Approve SHALL look in the harness's own session record for the user's answer to the `Approve plan` question naming this change, given after the change files last changed. When the answer is `Approve`, the record SHALL say `verified: true`, with the session and the answer's time.
+Approve SHALL resolve the running harness from environment variables (`CLAUDECODE=1`; `OPENCODE=1` or `OPENCODE_SESSION_ID`), else by probing each set-up harness for a verified `Approve` answer, else `.intheloop/project.json`'s default harness. It SHALL check that harness's session record for an `Approve` answer to `Approve plan` after the last edit, recording `harness`, `verified: true`, `session`, and `answer_time`.
 
 #### Scenario: Approved in the popup
 - **WHEN** the user picked `Approve` in the popup for `add-dark-mode`, and the change has not changed since
 - **THEN** the record says `verified: true`
+
+#### Scenario: Approved in a different harness than project.json
+- **WHEN** `.intheloop/project.json` records `opencode`, and the user approves `add-dark-mode` in Claude Code
+- **THEN** approve detects Claude Code (via `CLAUDECODE=1` or by finding the answer in Claude Code's transcript), records `harness: "claude"` and `verified: true`
 
 ### Requirement: An unverified approval still records, with its real reason
 When no matching `Approve` answer is found, approve SHALL still succeed. The record SHALL say `verified: false` with the precise reason: no session record to read, no approval question, an answer other than Approve, or the change was edited after the answer. Every later report SHALL show that stored reason.

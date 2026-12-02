@@ -228,12 +228,12 @@ def init_project(
     target = pathlib.Path(directory).expanduser().resolve()
     existing_meta = read_project(target) if target.is_dir() else {}
     recorded = existing_meta.get("harness")
+    installed = installed_harnesses(target, env)
     if harness is not None:
         check_harness(harness)
     elif isinstance(recorded, str) and recorded:
         harness = check_harness(recorded)
     else:
-        installed = installed_harnesses(target, env)
         if len(installed) == 1:
             harness = installed[0]
         elif len(installed) > 1:
@@ -263,8 +263,9 @@ def init_project(
     target.mkdir(parents=True, exist_ok=True)
     existing_repo = _in_git_repo(target)
 
+    tools_arg = ",".join(installed) if len(installed) > 1 else harness
     proc = subprocess.run(
-        [openspec_bin, "init", "--tools", harness, "--scope", "project", "--no-animation"],
+        [openspec_bin, "init", "--tools", tools_arg, "--scope", "project", "--no-animation"],
         cwd=target, capture_output=True, text=True, timeout=60,
     )
     if proc.returncode != 0:
@@ -283,13 +284,20 @@ def init_project(
 
     _ensure_gitignore(target)
 
+    partial_note = (
+        "OpenSpec and .intheloop/ are already in place, before the first git commit; "
+        "fix the problem and run `intheloop init` again to finish"
+    )
     indexed = False
-    cg_proc = subprocess.run([cg_bin, "init", "--yes"], cwd=target, capture_output=True, text=True, timeout=120)
+    try:
+        cg_proc = subprocess.run([cg_bin, "init", "--yes"], cwd=target, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise UsageError(f"codegraph init timed out after 600s ({partial_note})") from None
     if cg_proc.returncode == 0:
         indexed = True
     else:
         detail = (cg_proc.stderr or cg_proc.stdout).strip()
-        raise UsageError(f"codegraph init failed: {detail[:200]}")
+        raise UsageError(f"codegraph init failed: {detail[:200]} ({partial_note})")
 
     committed = False
     if not existing_repo:
