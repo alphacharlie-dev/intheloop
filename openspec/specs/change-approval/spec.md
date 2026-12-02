@@ -33,7 +33,7 @@ An approval SHALL stay valid while the change files hash the same, ignoring two 
 - **THEN** the approval is void, and `intheloop verify`, `intheloop archive` and the edit gate all report `approval of <change> is void: <file> changed since <time>`
 
 ### Requirement: The approval is checked against the user's own answer
-Approve SHALL resolve the running harness from environment variables (`CLAUDECODE=1`; `OPENCODE=1` or `OPENCODE_SESSION_ID`), else by probing each set-up harness for a verified `Approve` answer, else `.intheloop/project.json`'s default harness. It SHALL check that harness's session record for an `Approve` answer to `Approve plan` after the last edit, recording `harness`, `verified: true`, `session`, and `answer_time`.
+Approve SHALL resolve the harness from environment variables (`CLAUDECODE=1`; `OPENCODE=1` or `OPENCODE_SESSION_ID`), else by probing set-up harnesses for a verified `Approve` answer, else `.intheloop/project.json`, else `unknown`. Claude Code lookup SHALL match Claude Code's project-path slug rule. It SHALL check for an `Approve` answer to `Approve plan` after the last edit, recording `harness`, `verified: true`, `session`, and `answer_time`.
 
 #### Scenario: Approved in the popup
 - **WHEN** the user picked `Approve` in the popup for `add-dark-mode`, and the change has not changed since
@@ -42,6 +42,14 @@ Approve SHALL resolve the running harness from environment variables (`CLAUDECOD
 #### Scenario: Approved in a different harness than project.json
 - **WHEN** `.intheloop/project.json` records `opencode`, and the user approves `add-dark-mode` in Claude Code
 - **THEN** approve detects Claude Code (via `CLAUDECODE=1` or by finding the answer in Claude Code's transcript), records `harness: "claude"` and `verified: true`
+
+#### Scenario: Claude Code project path with spaces, dots, or long names
+- **WHEN** the project path contains spaces or dots (for example `/Volumes/Obsidian/01 Projects/Dev/test.app`) or exceeds 200 characters
+- **THEN** approve locates the Claude Code transcript folder using Claude Code's slug rule and verifies the approval
+
+#### Scenario: Harness unknown when no default is recorded
+- **WHEN** `.intheloop/project.json` records no default harness and neither environment variables nor session records identify the harness
+- **THEN** approve records `harness: "unknown"` and `verified: false`
 
 ### Requirement: An unverified approval still records, with its real reason
 When no matching `Approve` answer is found, approve SHALL still succeed. The record SHALL say `verified: false` with the precise reason: no session record to read, no approval question, an answer other than Approve, or the change was edited after the answer. Every later report SHALL show that stored reason.

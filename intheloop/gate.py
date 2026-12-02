@@ -14,6 +14,8 @@ from typing import Any
 from . import approval as approval_mod
 from . import project as project_mod
 from . import shellcheck
+from .harness import expand_home
+from .harness import claude as claude_mod
 
 WRITE_TOOLS = {
     "write", "edit", "multiedit", "notebookedit", "patch", "apply_patch",
@@ -67,12 +69,30 @@ def _is_in_temp(path: pathlib.Path, env: Mapping[str, str] | None = None) -> boo
     return any(real == t or real.startswith(t + os.sep) for t in _temp_roots())
 
 
+_PROTECTED_FILES = {
+    "opencode.json",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".opencode/plugins/intheloop-gate.js",
+}
+_PROTECTED_DIRS = (
+    ".claude/skills/intheloop",
+    ".opencode/skills/intheloop",
+)
+
+
+def _is_in_claude_plans(path: pathlib.Path, env: Mapping[str, str] | None = None) -> bool:
+    return _is_under(path, claude_mod.config_dir(None, env) / "plans")
+
+
 def _is_project_guard_file(root: pathlib.Path, resolved: pathlib.Path) -> bool:
     try:
         rel = resolved.relative_to(pathlib.Path(os.path.realpath(root))).as_posix()
     except ValueError:
         return False
-    return rel == "opencode.json" or rel.startswith((".claude/", ".opencode/"))
+    if rel in _PROTECTED_FILES:
+        return True
+    return any(rel == d or rel.startswith(d + "/") for d in _PROTECTED_DIRS)
 
 
 def _extra_key_files(env: Mapping[str, str] | None = None) -> set[str]:
@@ -112,7 +132,7 @@ def _check_write_target(
     env: Mapping[str, str] | None = None,
 ) -> str | None:
     if not _is_under(resolved, root):
-        if _is_in_temp(resolved, env):
+        if _is_in_temp(resolved, env) or _is_in_claude_plans(resolved, env):
             return None
         return f"outside the project: {raw}"
     if _is_project_guard_file(root, resolved):
@@ -223,8 +243,7 @@ def decide(
         paths = _extract_write_paths(tool_low, args)
         summary = f"{tool} {' '.join(paths)}"
         for raw in paths:
-            expanded = os.path.expanduser(raw)
-            p = pathlib.Path(expanded)
+            p = expand_home(raw, env)
             if not p.is_absolute():
                 p = cwd_path / p
             resolved = pathlib.Path(os.path.realpath(p))
@@ -235,8 +254,7 @@ def decide(
         paths = _extract_write_paths(tool_low, args)
         summary = f"{tool} {' '.join(paths)}"
         for raw in paths:
-            expanded = os.path.expanduser(raw)
-            p = pathlib.Path(expanded)
+            p = expand_home(raw, env)
             if not p.is_absolute():
                 p = cwd_path / p
             resolved = pathlib.Path(os.path.realpath(p))

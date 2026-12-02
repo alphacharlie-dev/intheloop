@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument(
         "--harness",
         default=None,
-        help=f"Harness to configure ({', '.join(SUPPORTED_HARNESSES)}; default: recorded or sole set-up harness).",
+        help=f"Default harness to record ({', '.join(SUPPORTED_HARNESSES)}; optional when one or both are set up).",
     )
 
     sub.add_parser("check", help="Preflight check for the current project and harness.")
@@ -57,7 +57,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _check_codegraph(root) -> tuple[bool, str, str | None]:
-    import datetime as dt
     import json
     import shutil
     import subprocess
@@ -77,25 +76,22 @@ def _check_codegraph(root) -> tuple[bool, str, str | None]:
     cg_dir = root / ".codegraph"
     if not cg_dir.is_dir():
         return False, "not indexed", "codegraph init"
-    indexed_ts: float | None = None
     try:
         proc = subprocess.run([cg_bin, "status", "--json", str(root)], capture_output=True, text=True, timeout=10)
         if proc.returncode == 0 and proc.stdout.strip():
             data = json.loads(proc.stdout)
-            raw = data.get("lastIndexed") if isinstance(data, dict) else None
-            if isinstance(raw, str) and raw:
-                indexed_ts = dt.datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+            pending = data.get("pendingChanges") if isinstance(data, dict) else None
+            if isinstance(pending, dict):
+                counts = [
+                    (key, int(pending[key]))
+                    for key in ("added", "modified", "removed")
+                    if isinstance(pending.get(key), (int, float)) and int(pending[key]) > 0
+                ]
+                if counts:
+                    summary = ", ".join(f"{n} {k}" for k, n in counts)
+                    return False, f"indexed, pending changes ({summary})", "codegraph sync"
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    commit_ts: float | None = None
-    try:
-        gp = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=root, capture_output=True, text=True, timeout=5)
-        if gp.returncode == 0 and gp.stdout.strip().isdigit():
-            commit_ts = float(gp.stdout.strip())
-    except (OSError, subprocess.SubprocessError):
-        pass
-    if indexed_ts is not None and commit_ts is not None and indexed_ts + 1 < commit_ts:
-        return False, "indexed, behind last commit", "codegraph sync"
     return True, "indexed and current", None
 
 
@@ -207,7 +203,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             for note in res["notes"]:
                 print(f"note: {note}")
             print(f"ready: {res['root']}")
-            print(f"next: open {res['root']} in {display_name(res['harness'])} and describe what to build")
+            if res["harness"]:
+                target_name = display_name(res["harness"])
+            else:
+                target_name = " or ".join(display_name(h) for h in SUPPORTED_HARNESSES)
+            print(f"next: open {res['root']} in {target_name} and describe what to build")
             return 0
         if args.command == "check":
             return _run_check()

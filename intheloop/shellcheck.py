@@ -206,9 +206,10 @@ def _split_substitutions(command: str) -> tuple[str, list[str]]:
     return "".join(outer), inners
 
 
-def _resolve(raw: str, cwd: pathlib.Path) -> pathlib.Path:
-    expanded = os.path.expanduser(raw)
-    p = pathlib.Path(expanded)
+def _resolve(raw: str, cwd: pathlib.Path, env: Mapping[str, str] | None = None) -> pathlib.Path:
+    from .harness import expand_home
+
+    p = expand_home(raw, env)
     if not p.is_absolute():
         p = cwd / p
     return pathlib.Path(os.path.realpath(p))
@@ -312,7 +313,7 @@ def _in_scratch_temp(raw: str, cwd: pathlib.Path, env: Mapping[str, str] | None)
 
     if not raw or any(ch in raw for ch in _UNSAFE_PATH_CHARS):
         return False
-    resolved = _resolve(raw, cwd)
+    resolved = _resolve(raw, cwd, env)
     if str(resolved) in gate._temp_roots():
         return False
     return gate._is_in_temp(resolved, env)
@@ -323,7 +324,7 @@ def _is_in_project_venv(argv0: str, cwd: pathlib.Path, root: pathlib.Path | None
         return False
     real_root = os.path.realpath(root)
     if "/" in argv0:
-        resolved = str(_resolve(argv0, cwd))
+        resolved = str(_resolve(argv0, cwd, env))
         if resolved.startswith(real_root + os.sep):
             return True
     venv = env.get("VIRTUAL_ENV")
@@ -536,14 +537,14 @@ def analyze(
 
         for cmd, argv, redirects, nonflags in parsed_segs:
             for r in redirects:
-                write_targets.append((r, _resolve(r, cur_cwd)))
+                write_targets.append((r, _resolve(r, cur_cwd, env_map)))
 
             if cmd is None:
                 continue
 
             if cmd == "cd":
-                dest = nonflags[0] if nonflags else os.path.expanduser("~")
-                cur_cwd = _resolve(dest, cur_cwd)
+                dest = nonflags[0] if nonflags else "~"
+                cur_cwd = _resolve(dest, cur_cwd, env_map)
                 continue
 
             args = argv[1:]
@@ -632,14 +633,14 @@ def analyze(
             for tok in nonflags:
                 if tok.startswith(("http://", "https://")):
                     continue
-                resolved = _resolve(tok, cur_cwd)
+                resolved = _resolve(tok, cur_cwd, env_map)
                 if is_key_file(tok, resolved, extra_key_files):
                     return {"unparseable": False, "refusal": f"never read or print key file: {tok}",
                             "write_targets": [], "is_project_dep_install": False}
 
             # 7. Write targets
             for target in _collect_write_targets(cmd, argv):
-                write_targets.append((target, _resolve(target, cur_cwd)))
+                write_targets.append((target, _resolve(target, cur_cwd, env_map)))
 
     return {
         "unparseable": False,

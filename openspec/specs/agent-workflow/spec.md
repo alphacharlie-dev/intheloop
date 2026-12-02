@@ -31,12 +31,12 @@ Before drafting, the agent SHALL read the project's current specs (`openspec/spe
 - **WHEN** the change calls an external API
 - **THEN** the agent fetches real replies before drafting, and the traps those replies show (missing fields, odd formats) appear in the draft as stated defaults
 
-### Requirement: CodeGraph when the project has it
-When the project has a `.codegraph/` index, the agent SHALL use CodeGraph to find the code a change touches before reading files one by one.
+### Requirement: Use CodeGraph to locate affected code
+The agent SHALL use CodeGraph to locate the code a change touches before reading files one by one.
 
-#### Scenario: An indexed project
-- **WHEN** the project has `.codegraph/`
-- **THEN** the agent explores the affected code through CodeGraph before editing
+#### Scenario: Locating code for a change
+- **WHEN** the agent starts drafting or building a change in an intheloop project
+- **THEN** it uses CodeGraph to locate the affected code before reading files one by one
 
 ### Requirement: The draft is complete before anything is asked
 The agent SHALL draft the whole change before asking the user anything: requirements and scenarios with exact wording, and every concrete detail from the user's request (wording, colours, sizes, URLs, limits) carried word for word. `openspec validate --strict` SHALL pass before the user is asked.

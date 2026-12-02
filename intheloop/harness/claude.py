@@ -25,6 +25,7 @@ HOOK_COMMAND = "intheloop gate --harness claude"
 V1_OLD_SKILL = "apprentice-teacher"
 LEGACY_SKILL = "apprentice"
 LEGACY_HOOK_COMMAND = "apprentice gate --harness claude"
+SLUG_MAX = 200
 
 
 def config_dir(project: pathlib.Path | None = None, env: Mapping[str, str] | None = None) -> pathlib.Path:
@@ -325,8 +326,38 @@ def check_harness(env: Mapping[str, str] | None = None) -> tuple[bool, str, str 
 
 # --------------------------------------------------------------------------- transcript reading
 
+def _string_hash(value: str) -> int:
+    """Claude Code's 32-bit string hash over UTF-16 code units."""
+    data = value.encode("utf-16-le")
+    total = 0
+    for i in range(0, len(data), 2):
+        unit = data[i] | (data[i + 1] << 8)
+        total = ((total << 5) - total + unit) & 0xFFFFFFFF
+    return total - 0x100000000 if total >= 0x80000000 else total
+
+
+def _base36(value: int) -> str:
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    if value == 0:
+        return "0"
+    out: list[str] = []
+    while value:
+        value, rem = divmod(value, 36)
+        out.append(digits[rem])
+    return "".join(reversed(out))
+
+
 def _project_slug(path: pathlib.Path) -> str:
-    return os.path.realpath(path).replace("/", "-")
+    """The folder name Claude Code gives a project under ~/.claude/projects/.
+
+    Every character that isn't a letter or a digit becomes ``-``. A name longer
+    than 200 characters is cut to 200 and gets ``-<hash of the path>`` appended.
+    """
+    raw = os.path.realpath(path)
+    slug = re.sub(r"[^a-zA-Z0-9]", "-", raw)
+    if len(slug) <= SLUG_MAX:
+        return slug
+    return f"{slug[:SLUG_MAX]}-{_base36(abs(_string_hash(raw)))}"
 
 
 def _transcript_files(root: pathlib.Path, env: Mapping[str, str] | None = None) -> list[pathlib.Path]:

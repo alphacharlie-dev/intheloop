@@ -19,7 +19,7 @@ You work on top of OpenSpec's own skills (`openspec-propose`, `openspec-apply-ch
 
 - Run `intheloop check` if anything looks misconfigured.
 - Read current specs under `openspec/specs/`. If pending unapproved changes exist under `openspec/changes/`, name them to the user before starting another (keep only one change in progress at a time).
-- If `.codegraph/` exists, use CodeGraph to locate affected code before reading files one by one.
+- Use CodeGraph to locate the code a change touches before reading files one by one.
 - Gather real data before drafting: actual API replies and actual files, never memory. Only inspect before approval — the edit gate allows writes only under `openspec/` until approved.
 
 ## 2. Draft the complete change

@@ -90,6 +90,8 @@ class GateTableTests(unittest.TestCase):
             ("unapproved", "Write", {"file_path": "openspec/changes/c1/proposal.md"}, True, None),
             ("unapproved", "Edit", {"file_path": "openspec/changes/c1/specs/theme/spec.md"}, True, None),
             ("unapproved", "Write", {"file_path": "/tmp/intheloop-scratch-ok.txt"}, True, None),
+            ("unapproved", "Write", {"file_path": "~/.claude/plans/my-plan.md"}, True, None),
+            ("unapproved", "Write", {"file_path": ".claude/launch.json"}, False, "no approved change yet"),
             ("unapproved", "Write", {"file_path": "src/app.js"}, False, "no approved change yet"),
             ("unapproved", "Bash", {"command": "mkdir -p openspec/changes/c1/specs/new"}, True, None),
             ("unapproved", "Bash", {"command": "curl -s https://example.com"}, True, None),
@@ -127,11 +129,21 @@ class GateTableTests(unittest.TestCase):
             ("approved", "Bash", {"command": ".venv/bin/pip install -r requirements.txt"}, True, None),
             ("approved", "Bash", {"command": "pip install -r requirements.txt"}, False, "never install packages"),
 
-            # Outside-the-project rule (including traversal & symlinks)
+            # Outside-the-project rule (including traversal & symlinks) and guard files
             ("approved", "Edit", {"file_path": "~/.config/opencode/opencode.json"}, False, "outside the project"),
+            ("approved", "Write", {"file_path": "~/.claude/settings.json"}, False, "outside the project"),
+            ("approved", "Edit", {"file_path": "~/.claude/plans/my-plan.md"}, True, None),
             ("approved", "Write", {"file_path": "../other.txt"}, False, "outside the project"),
             ("approved", "Write", {"file_path": "escape-link.txt"}, False, "outside the project"),
+            ("approved", "Write", {"file_path": "opencode.json"}, False, "the gate and the skill"),
             ("approved", "Write", {"file_path": ".claude/settings.json"}, False, "the gate and the skill"),
+            ("approved", "Write", {"file_path": ".claude/settings.local.json"}, False, "the gate and the skill"),
+            ("approved", "Write", {"file_path": ".claude/skills/intheloop/SKILL.md"}, False, "the gate and the skill"),
+            ("approved", "Write", {"file_path": ".opencode/plugins/intheloop-gate.js"}, False, "the gate and the skill"),
+            ("approved", "Write", {"file_path": ".opencode/skills/intheloop/SKILL.md"}, False, "the gate and the skill"),
+            ("approved", "Write", {"file_path": ".claude/launch.json"}, True, None),
+            ("approved", "Write", {"file_path": ".claude/CLAUDE.md"}, True, None),
+            ("approved", "Write", {"file_path": ".opencode/themes/dark.json"}, True, None),
 
             # Never-rules (always refused, even after approval)
             ("approved", "Bash", {"command": "git push origin main"}, False, "never push"),

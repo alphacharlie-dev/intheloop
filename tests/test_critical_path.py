@@ -180,29 +180,42 @@ class CriticalPathTest(unittest.TestCase):
             meta = json.loads((proj_claude / ".intheloop" / "project.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["harness"], "claude")
 
-            # 3. Both harnesses set up: init without --harness fails on new folder,
-            #    succeeds on existing project using its recorded harness, and rejects --codegraph
+            # 3. Both harnesses set up: init without --harness configures OpenSpec for both,
+            #    records no default harness, and names both harnesses in next:.
+            #    Rerunning on a project with a recorded harness keeps it; --harness still records a default.
             r_setup_oc = self._run("setup", "--harness", "opencode", "--yes", cwd=base, env=env)
             self.assertEqual(r_setup_oc.returncode, 0, r_setup_oc.stderr + r_setup_oc.stdout)
             proj_both = base / "proj-both"
             r_both = self._run("init", str(proj_both), cwd=base, env=env)
-            self.assertNotEqual(r_both.returncode, 0)
-            self.assertIn("--harness", r_both.stderr)
-            self.assertFalse(proj_both.exists())
+            self.assertEqual(r_both.returncode, 0, r_both.stderr + r_both.stdout)
+            self.assertIn(
+                f"next: open {proj_both.resolve()} in OpenCode or Claude Code and describe what to build",
+                r_both.stdout,
+            )
+            self.assertTrue((proj_both / ".codegraph").is_dir())
+            self.assertTrue((proj_both / ".claude" / "skills").is_dir())
+            self.assertTrue((proj_both / ".agents" / "skills").is_dir())
+            pjson_both = proj_both / ".intheloop" / "project.json"
+            if pjson_both.is_file():
+                self.assertNotIn("harness", json.loads(pjson_both.read_text(encoding="utf-8")))
 
             r_rerun = self._run("init", str(proj_claude), cwd=base, env=env)
             self.assertEqual(r_rerun.returncode, 0, r_rerun.stderr + r_rerun.stdout)
             self.assertIn("in Claude Code", r_rerun.stdout)
 
-            r_flag = self._run("init", str(proj_both), "--harness", "opencode", "--codegraph", cwd=base, env=env)
+            proj_explicit = base / "proj-explicit"
+            r_flag = self._run("init", str(proj_explicit), "--harness", "opencode", "--codegraph", cwd=base, env=env)
             self.assertNotEqual(r_flag.returncode, 0)
 
-            r_init_oc = self._run("init", str(proj_both), "--harness", "opencode", cwd=base, env=env)
+            r_init_oc = self._run("init", str(proj_explicit), "--harness", "opencode", cwd=base, env=env)
             self.assertEqual(r_init_oc.returncode, 0, r_init_oc.stderr + r_init_oc.stdout)
             self.assertIn("in OpenCode", r_init_oc.stdout)
-            self.assertTrue((proj_both / ".codegraph").is_dir())
-            self.assertTrue((proj_both / ".claude" / "skills").is_dir())
-            self.assertTrue((proj_both / ".agents" / "skills").is_dir())
+            self.assertTrue((proj_explicit / ".codegraph").is_dir())
+            self.assertTrue((proj_explicit / ".claude" / "skills").is_dir())
+            self.assertTrue((proj_explicit / ".agents" / "skills").is_dir())
+            meta_explicit = json.loads((proj_explicit / ".intheloop" / "project.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta_explicit["harness"], "opencode")
+            proj_both = proj_explicit
 
             # 4. Missing codegraph / openspec at init & check
             bin_no_cg = base / "bin-no-cg"
@@ -283,6 +296,26 @@ class CriticalPathTest(unittest.TestCase):
             self.assertIn("[ok]   harness: opencode (1.19.6)\n", r_cli.stdout)
             self.assertNotIn("tested", r_cli.stdout)
 
+            # 7. check uses codegraph status --json pendingChanges (not lastIndexed vs commit time)
+            fake_cg.write_text(
+                '#!/bin/sh\n'
+                'echo \'{"initialized":true,"lastIndexed":"2020-01-01T00:00:00.000Z","pendingChanges":{"added":0,"modified":0,"removed":0}}\'\n',
+                encoding="utf-8",
+            )
+            r_cg_ok = self._run("check", cwd=proj_both, env=env_desktop)
+            self.assertEqual(r_cg_ok.returncode, 0, r_cg_ok.stdout + r_cg_ok.stderr)
+            self.assertIn("[ok]   codegraph: indexed and current", r_cg_ok.stdout)
+
+            fake_cg.write_text(
+                '#!/bin/sh\n'
+                'echo \'{"initialized":true,"lastIndexed":"2099-01-01T00:00:00.000Z","pendingChanges":{"added":2,"modified":1,"removed":0}}\'\n',
+                encoding="utf-8",
+            )
+            r_cg_dirty = self._run("check", cwd=proj_both, env=env_desktop)
+            self.assertNotEqual(r_cg_dirty.returncode, 0)
+            self.assertIn("[fail] codegraph:", r_cg_dirty.stdout)
+            self.assertIn("fix: codegraph sync", r_cg_dirty.stdout)
+
     def test_session_version_from_session_records(self) -> None:
         import json
         import sqlite3
@@ -309,7 +342,7 @@ class CriticalPathTest(unittest.TestCase):
             self.assertIsNone(opencode.session_version(proj, None, env=env))
 
             # Claude Code: JSONL top-level version field
-            slug = os.path.realpath(proj).replace("/", "-")
+            slug = claude._project_slug(proj)
             cdir = pathlib.Path(env["HOME"]) / ".claude" / "projects" / slug
             cdir.mkdir(parents=True, exist_ok=True)
             (cdir / "sess-abc.jsonl").write_text(
@@ -357,19 +390,30 @@ class CriticalPathTest(unittest.TestCase):
             proj = base / "switch-app"
             r_fail = self._run("init", str(proj), "--harness", "opencode", cwd=base, env=env_bad_cg)
             self.assertNotEqual(r_fail.returncode, 0)
-            self.assertIn("OpenSpec and .intheloop/ are already in place", r_fail.stderr)
+            self.assertIn("OpenSpec, .intheloop/ and the first git commit are already in place", r_fail.stderr)
             self.assertIn("intheloop init", r_fail.stderr)
             self.assertTrue((proj / "openspec").is_dir())
             self.assertTrue((proj / ".intheloop" / "project.json").is_file())
-            self.assertFalse((proj / ".git").exists())
-
-            # Rerunning init with working codegraph (without --harness) finishes the job
-            r_recover = self._run("init", str(proj), cwd=base, env=env)
-            self.assertEqual(r_recover.returncode, 0, r_recover.stderr + r_recover.stdout)
-            self.assertTrue((proj / ".codegraph").is_dir())
             self.assertTrue((proj / ".git").is_dir())
             log_out = subprocess.run(["git", "log", "-1", "--oneline"], cwd=proj, capture_output=True, text=True, check=True)
             self.assertIn("init: intheloop project", log_out.stdout)
+
+            # Rerunning init with working codegraph (without --harness) finishes indexing
+            r_recover = self._run("init", str(proj), cwd=base, env=env)
+            self.assertEqual(r_recover.returncode, 0, r_recover.stderr + r_recover.stdout)
+            self.assertTrue((proj / ".codegraph").is_dir())
+
+            # Failed codegraph init in an existing git repo must not mention "the first git commit"
+            existing = base / "existing-repo"
+            existing.mkdir()
+            subprocess.run(["git", "init"], cwd=existing, capture_output=True, check=True)
+            (existing / "README.md").write_text("hi\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-A"], cwd=existing, capture_output=True, check=True)
+            subprocess.run(["git", "commit", "-m", "initial"], cwd=existing, capture_output=True, check=True, env=env)
+            r_existing_fail = self._run("init", str(existing), cwd=base, env=env_bad_cg)
+            self.assertNotEqual(r_existing_fail.returncode, 0)
+            self.assertIn("OpenSpec and .intheloop/ are already in place", r_existing_fail.stderr)
+            self.assertNotIn("first git commit", r_existing_fail.stderr)
 
             # 2. Project initialized as opencode, but approved in Claude Code
             cdir = proj / "openspec" / "changes" / "add-ping"
@@ -383,7 +427,8 @@ class CriticalPathTest(unittest.TestCase):
             )
 
             # Write a Claude Code transcript with an Approve answer after file mtime
-            slug = os.path.realpath(proj).replace("/", "-")
+            from intheloop.harness import claude
+            slug = claude._project_slug(proj)
             tdir = pathlib.Path(env["HOME"]) / ".claude" / "projects" / slug
             tdir.mkdir(parents=True, exist_ok=True)
             ans_ts = int(time.time() * 1000) + 5000
@@ -433,6 +478,147 @@ class CriticalPathTest(unittest.TestCase):
             entry = json.loads(r_aud.stdout)["changes"][-1]
             self.assertEqual(entry["harness"], {"name": "claude", "version": "2.1.99"})
             self.assertEqual(entry["models"], [{"model": "claude-sonnet-4-6", "host": "api.anthropic.com"}])
+
+            # 3. No default harness and no detectable harness -> approve records "unknown", archive succeeds
+            proj_unk = base / "unknown-harness-app"
+            self.assertEqual(self._run("init", str(proj_unk), cwd=base, env=env).returncode, 0)
+            cdir_u = proj_unk / "openspec" / "changes" / "add-hi"
+            (cdir_u / "specs" / "hi").mkdir(parents=True)
+            (cdir_u / "proposal.md").write_text("## Why\nHi.\n\n## What Changes\n- Add hi.\n", encoding="utf-8")
+            (cdir_u / "tasks.md").write_text("## 1. Hi\n- [ ] 1.1 Say hi\n", encoding="utf-8")
+            (cdir_u / "specs" / "hi" / "spec.md").write_text(
+                "## ADDED Requirements\n\n### Requirement: Hi\nThe app SHALL say hi.\n\n"
+                "#### Scenario: Says hi\n- **WHEN** run\n- **THEN** prints hi\n",
+                encoding="utf-8",
+            )
+            r_app_u = self._run("approve", "add-hi", cwd=proj_unk, env=env_clean)
+            self.assertEqual(r_app_u.returncode, 0, r_app_u.stderr + r_app_u.stdout)
+            app_rec_u = json.loads((proj_unk / ".intheloop" / "approvals" / "add-hi.json").read_text(encoding="utf-8"))
+            self.assertEqual(app_rec_u["harness"], "unknown")
+            self.assertFalse(app_rec_u["verified"])
+
+            (proj_unk / "tests").mkdir()
+            (proj_unk / "tests" / "test_hi.py").write_text(
+                "import unittest\nclass TestHi(unittest.TestCase):\n"
+                "    # scenario: Hi/Says hi\n"
+                "    def test_hi(self):\n        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                self._run("verify", "add-hi", "--cmd", f"{sys.executable} -m unittest discover -s tests", cwd=proj_unk, env=env_clean).returncode,
+                0,
+            )
+            r_arc_u = self._run("archive", "add-hi", cwd=proj_unk, env=env_clean)
+            self.assertEqual(r_arc_u.returncode, 0, r_arc_u.stderr + r_arc_u.stdout)
+            r_aud_u = self._run("ledger", "audit", "--project", str(proj_unk), "--json", cwd=proj_unk, env=env_clean)
+            entry_u = json.loads(r_aud_u.stdout)["changes"][-1]
+            self.assertEqual(entry_u["harness"], {"name": "unknown", "version": "unknown"})
+            self.assertEqual(entry_u["models"], [])
+
+    def test_claude_slug_and_opencode_paths_with_spaces_and_dots(self) -> None:
+        import json
+        import sqlite3
+        import time
+        from intheloop.harness import claude, opencode
+
+        with tempfile.TemporaryDirectory(prefix="intheloop-slug-") as tmp:
+            base = pathlib.Path(tmp)
+            env = self._env(base)
+
+            # 1. Path with spaces and dots
+            proj = base / "01 Projects" / ".config.dir" / "my app_v2"
+            proj.mkdir(parents=True)
+            real = os.path.realpath(proj)
+            slug = claude._project_slug(proj)
+            self.assertNotIn(" ", slug)
+            self.assertNotIn(".", slug)
+            self.assertNotIn("_", slug)
+            self.assertIn("-01-Projects--config-dir-my-app-v2", slug)
+
+            now_ms = int(time.time() * 1000)
+            cdir = pathlib.Path(env["HOME"]) / ".claude" / "projects" / slug
+            cdir.mkdir(parents=True)
+            (cdir / "sess-space.jsonl").write_text(
+                json.dumps({
+                    "type": "user",
+                    "sessionId": "sess-space",
+                    "version": "2.1.334",
+                    "timestamp": now_ms + 5000,
+                    "toolUseResult": {
+                        "questions": [{"header": "Approve plan", "question": "Approve add-x?"}],
+                        "answers": {"Approve add-x?": "Approve"},
+                    },
+                }) + "\n"
+                + json.dumps({
+                    "type": "assistant",
+                    "sessionId": "sess-space",
+                    "message": {"model": "claude-sonnet-4-6"},
+                }) + "\n",
+                encoding="utf-8",
+            )
+            res = claude.verify_approval(proj, "add-x", now_ms, env=env)
+            self.assertTrue(res["verified"], res)
+            self.assertEqual(claude.session_version(proj, res["session"], env=env), "2.1.334")
+            self.assertEqual(
+                claude.session_models(proj, res["session"], env=env),
+                [{"model": "claude-sonnet-4-6", "host": "api.anthropic.com"}],
+            )
+
+            # 2. Very long path (>200 chars): truncated to 200 chars + "-" + base36 hash
+            long_proj = base / ("segment-with-spaces-" * 4) / ("another.long.segment." * 4) / ("deep-folder-" * 4)
+            long_proj.mkdir(parents=True)
+            long_slug = claude._project_slug(long_proj)
+            self.assertGreater(len(os.path.realpath(long_proj)), 200)
+            self.assertEqual(long_slug[200], "-")
+            self.assertLessEqual(len(long_slug), 210)
+            lcdir = pathlib.Path(env["HOME"]) / ".claude" / "projects" / long_slug
+            lcdir.mkdir(parents=True)
+            (lcdir / "sess-long.jsonl").write_text(
+                json.dumps({
+                    "type": "user",
+                    "sessionId": "sess-long",
+                    "timestamp": now_ms + 5000,
+                    "toolUseResult": {
+                        "questions": [{"header": "Approve plan", "question": "Approve add-y?"}],
+                        "answers": {"Approve add-y?": "Approve"},
+                    },
+                }) + "\n",
+                encoding="utf-8",
+            )
+            res_long = claude.verify_approval(long_proj, "add-y", now_ms, env=env)
+            self.assertTrue(res_long["verified"], res_long)
+
+            # 3. OpenCode session lookup with spaces and dots in project path
+            db_path = pathlib.Path(env["XDG_DATA_HOME"]) / "opencode" / "opencode.db"
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            con = sqlite3.connect(db_path)
+            con.execute("CREATE TABLE session_v2 (id TEXT, directory TEXT, version TEXT, time_updated INTEGER)")
+            con.execute("CREATE TABLE session_part (session_id TEXT, data TEXT, time_updated INTEGER)")
+            con.execute("CREATE TABLE session_message (session_id TEXT, data TEXT)")
+            con.execute("INSERT INTO session_v2 VALUES ('ses_sp', ?, '2.4.1', ?)", (real, now_ms + 5000))
+            part_data = json.dumps({
+                "name": "question",
+                "state": {
+                    "input": {"questions": [{"header": "Approve plan", "question": "Approve add-x?"}]},
+                    "metadata": {"answers": [["Approve"]]},
+                    "time": {"end": now_ms + 5000},
+                },
+            })
+            con.execute("INSERT INTO session_part VALUES ('ses_sp', ?, ?)", (part_data, now_ms + 5000))
+            con.execute(
+                "INSERT INTO session_message VALUES ('ses_sp', ?)",
+                (json.dumps({"model": {"id": "deepseek-chat", "providerID": "deepseek"}}),),
+            )
+            con.commit()
+            con.close()
+
+            oc_res = opencode.verify_approval(proj, "add-x", now_ms, env=env)
+            self.assertTrue(oc_res["verified"], oc_res)
+            self.assertEqual(opencode.session_version(proj, "ses_sp", env=env), "2.4.1")
+            self.assertEqual(
+                opencode.session_models(proj, "ses_sp", env=env),
+                [{"model": "deepseek-chat", "host": "api.deepseek.com"}],
+            )
 
 
 if __name__ == "__main__":

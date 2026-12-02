@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from . import UsageError, __version__
+from . import SUPPORTED_HARNESSES, UsageError, __version__
 from . import approval as approval_mod
 from . import coverage as coverage_mod
 from . import ledger as ledger_mod
@@ -155,10 +155,14 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
     git_info, committed_files = _commit_change(root, change, short_hash)
 
     meta = project_mod.read_project(root)
-    harness_name = str(app_rec.get("harness") or meta.get("harness") or "opencode")
-    adapter = get_adapter(harness_name)
-    h_ver = adapter.session_version(root, app_rec.get("session")) or "unknown"
-    raw_models = adapter.session_models(root, app_rec.get("session"))
+    harness_name = str(app_rec.get("harness") or meta.get("harness") or "unknown")
+    if harness_name in SUPPORTED_HARNESSES:
+        adapter = get_adapter(harness_name)
+        h_ver = adapter.session_version(root, app_rec.get("session")) or "unknown"
+        raw_models = adapter.session_models(root, app_rec.get("session"))
+    else:
+        h_ver = "unknown"
+        raw_models = []
     models = [
         {"model": str(m.get("model") or "unknown"), "host": ledger_mod.extract_host(m.get("host"))}
         for m in raw_models if isinstance(m, dict)

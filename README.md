@@ -17,7 +17,7 @@ intheloop is a thin layer on top of a coding harness ([OpenCode](https://opencod
 
 It is plain Python (3.10+, standard library only), and runs on **Linux and macOS**. Windows is not supported.
 
-> **Status:** experimental. Tested in OpenCode Desktop, with OpenSpec 2.2.0. The Claude Code adapter is implemented but not yet tested.
+> **Status:** experimental. Tested on Linux and macOS, in OpenCode Desktop and Claude Code, with OpenSpec 2.2.0.
 
 ## Who it's for
 
@@ -35,6 +35,12 @@ python3 --version
 ```
 
 It should show 3.10 or later. Most Linux systems and macOS already have it. If not, install it from your package manager or [python.org](https://www.python.org).
+
+On macOS, the built-in `python3` can be older than 3.10. If it is, install a current one with Homebrew:
+
+```bash
+brew install python
+```
 
 ### 2. git
 
@@ -80,7 +86,7 @@ If the command isn't found, install it. On Ubuntu or Debian:
 sudo apt install pipx
 ```
 
-On macOS:
+On macOS, this needs Homebrew. If `brew` isn't found, install it from [brew.sh](https://brew.sh).
 
 ```bash
 brew install pipx
@@ -176,7 +182,21 @@ If the command isn't found, install Node.js from [nodejs.org](https://nodejs.org
 npx @colbymchenry/codegraph
 ```
 
-When it asks, choose your coding agent and say yes to putting `codegraph` on your PATH. It adds CodeGraph to your agent's settings and instructions file (for example `CLAUDE.md` or `AGENTS.md`); `codegraph uninstall` removes that. `intheloop init` indexes each project for you. If `codegraph --version` then says the command isn't found, open a new terminal.
+When it asks, choose your coding agent and say yes to putting `codegraph` on your PATH. It adds CodeGraph to your agent's settings and instructions file (for example `CLAUDE.md` or `AGENTS.md`); `codegraph uninstall` removes that.
+
+If it says it could not install the CLI (permission denied), install it with:
+
+```bash
+sudo npm install -g @colbymchenry/codegraph
+```
+
+Check that it's on your PATH:
+
+```bash
+codegraph --version
+```
+
+If the command isn't found, open a new terminal. `intheloop init` indexes each project for you.
 
 ### 9. intheloop
 
@@ -262,7 +282,7 @@ Check that everything is in place:
 intheloop check
 ```
 
-`init` creates the folder if needed, sets up OpenSpec for your harness, indexes the project with CodeGraph, creates `.intheloop/` (which switches the gate on for this folder), and makes a first git commit. Inside an existing repository it adds OpenSpec and commits nothing. If you set up both harnesses, add `--harness opencode` or `--harness claude` to say which one the project uses.
+`init` creates the folder if needed, sets up OpenSpec for your harness, indexes the project with CodeGraph, creates `.intheloop/` (which switches the gate on for this folder), and makes a first git commit. Inside an existing repository it adds OpenSpec and commits nothing.
 
 `check` lists each requirement as ok or with the command that fixes it. It never prints secrets or your name and email.
 

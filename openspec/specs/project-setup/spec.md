@@ -51,7 +51,7 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **THEN** the skill and the gate are gone, and every other line of the user's configuration is unchanged
 
 ### Requirement: Init makes a project ready
-`intheloop init [dir]` SHALL pick the default harness (`--harness`, else recorded, else sole set-up harness, else fail), require `openspec` and `codegraph` on `PATH`, create the folder, run `openspec init` (for both harnesses when both are set up, else the chosen one) and `codegraph init`, create `.intheloop/`, and outside git run `git init` and commit. It SHALL NOT overwrite files, SHALL rename `.apprentice/`, and SHALL name the recorded harness in `next:`.
+`intheloop init [dir]` SHALL pick the default harness (`--harness`, else recorded, else sole set-up harness; record none when both are set up; fail when neither is), require `openspec` and `codegraph`, run `openspec init` (for both harnesses when both are set up), create `.intheloop/`, commit outside git, and then run `codegraph init`. It SHALL NOT overwrite files, SHALL rename `.apprentice/`, and SHALL name the recorded harness (or `OpenCode or Claude Code`) in `next:`.
 
 #### Scenario: A new project
 - **WHEN** the user runs `intheloop init ~/dev/notes-app` and the folder does not exist
@@ -61,12 +61,16 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **WHEN** only Claude Code has intheloop set up and the user runs `intheloop init ~/dev/notes-app` without `--harness`
 - **THEN** init configures OpenSpec for Claude Code, records `claude` in `.intheloop/project.json`, and prints `next:` naming `Claude Code`
 
+#### Scenario: Both harnesses set up without --harness
+- **WHEN** both harnesses have intheloop set up, the project records no harness, and the user runs `intheloop init ~/dev/notes-app` without `--harness`
+- **THEN** init configures OpenSpec for both harnesses, records no default harness, and prints `next: open <path> in OpenCode or Claude Code and describe what to build`
+
 #### Scenario: Rerunning init in an existing project
 - **WHEN** both harnesses are set up, `.intheloop/project.json` already records `claude`, and the user reruns `intheloop init` without `--harness`
 - **THEN** init uses the recorded `claude` harness without asking for `--harness`
 
-#### Scenario: Harness ambiguous or not set up
-- **WHEN** both harnesses or neither harness have intheloop set up, the project records no harness, and the user runs `intheloop init ~/dev/notes-app` without `--harness`
+#### Scenario: Neither harness set up
+- **WHEN** neither harness has intheloop set up, the project records no harness, and the user runs `intheloop init ~/dev/notes-app` without `--harness`
 - **THEN** init exits non-zero asking the user to pass `--harness`, and creates nothing
 
 #### Scenario: An existing repository
@@ -78,7 +82,7 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **THEN** init renames `.apprentice/` to `.intheloop/`, and the project's records keep working
 
 ### Requirement: CodeGraph is required
-`intheloop init` SHALL require `codegraph` on `PATH` and run `codegraph init` (600s timeout). If `codegraph` is missing, `init` SHALL fail before changing anything with `npx @colbymchenry/codegraph`. If `codegraph init` fails or times out, `init` SHALL report that OpenSpec and `.intheloop/` are in place before the first commit and rerunning `intheloop init` finishes the job. `check` SHALL fail if missing, unindexed, or behind HEAD.
+`intheloop init` SHALL require `codegraph` on `PATH` and run `codegraph init` (600s timeout) after any first git commit. If missing, `init` SHALL fail unchanged with `npx @colbymchenry/codegraph`. On failure or timeout, `init` SHALL state what is in place (never mentioning a first commit in an existing repo) and that rerunning finishes the job. `check` SHALL fail if missing, unindexed, or `pendingChanges` is above 0, with `codegraph sync` as the fix.
 
 #### Scenario: Indexing at init
 - **WHEN** the user runs `intheloop init` and `codegraph` is installed
@@ -88,13 +92,21 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **WHEN** the user runs `intheloop init ~/dev/notes-app` and `codegraph` is not on `PATH`
 - **THEN** init exits non-zero with `codegraph is not on PATH: install it with npx @colbymchenry/codegraph, then run intheloop init again`, and creates nothing
 
-#### Scenario: CodeGraph init fails or times out
-- **WHEN** `codegraph init` exits non-zero or exceeds 600 seconds during `intheloop init`
-- **THEN** init exits non-zero with a clear message stating that OpenSpec and `.intheloop/` are already in place before the first git commit and that running `intheloop init` again after fixing the problem finishes the job; rerunning `intheloop init` after the fix indexes the project and makes the first git commit
+#### Scenario: CodeGraph init fails or times out in a new repository
+- **WHEN** `codegraph init` exits non-zero or exceeds 600 seconds during `intheloop init` on a new folder
+- **THEN** init exits non-zero stating that OpenSpec, `.intheloop/` and the first git commit are already in place and that running `intheloop init` again finishes the job; rerunning `intheloop init` after the fix indexes the project
+
+#### Scenario: CodeGraph init fails in an existing repository
+- **WHEN** `codegraph init` exits non-zero during `intheloop init` inside an existing git repository
+- **THEN** init exits non-zero stating that OpenSpec and `.intheloop/` are already in place and that running `intheloop init` again finishes the job, without mentioning a first git commit
 
 #### Scenario: CodeGraph missing or unindexed at check
 - **WHEN** `codegraph` is missing from `PATH`, or the project has no `.codegraph/` folder
 - **THEN** check fails with `npx @colbymchenry/codegraph` or `codegraph init` as the fix
+
+#### Scenario: CodeGraph has pending changes at check
+- **WHEN** `codegraph status --json` reports `added`, `modified`, or `removed` above 0 under `pendingChanges`
+- **THEN** check fails with `codegraph sync` as the fix; when all three are 0, check reports CodeGraph as ok even if a commit happened after `lastIndexed`
 
 ### Requirement: Check names a fix for each problem
 `intheloop check` SHALL check Python, git (`user.name` and `user.email`), `openspec`, the harness, CodeGraph, the installed skill and gate, and OpenSpec in the project. OpenCode SHALL count as found when either `opencode` or its session store exists, showing only any found CLI version (never a "tested" version). Each problem SHALL include its fix; check SHALL exit 0 only when all pass, and SHALL never print secrets or personal data.

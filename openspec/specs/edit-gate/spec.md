@@ -29,7 +29,7 @@ The gate SHALL act only when the working directory is inside an intheloop projec
 - **THEN** the gate still applies to every call
 
 ### Requirement: Nothing outside the project
-At all times, the gate SHALL refuse a file write whose resolved path, after following symlinks, lies outside the project root, and a shell command that plainly writes outside it. The project root is the nearest folder above the working directory that holds `openspec/`. This covers the user's configuration files, other projects, and the home folder. The system temporary folder is the one exception.
+At all times, the gate SHALL refuse a file write whose resolved path, after following symlinks, lies outside the project root, and a shell command that plainly writes outside it. The project root is the nearest folder above the working directory that holds `openspec/`. This covers the user's configuration files, other projects, and the home folder. The system temporary folder and Claude Code's plans folder (`~/.claude/plans/`) are the exceptions.
 
 #### Scenario: Editing the harness's config
 - **WHEN** the agent tries to edit `~/.config/opencode/opencode.json`
@@ -37,6 +37,10 @@ At all times, the gate SHALL refuse a file write whose resolved path, after foll
 
 #### Scenario: Scratch files
 - **WHEN** the agent writes a throwaway script under the system temporary folder
+- **THEN** the gate allows it
+
+#### Scenario: Claude Code's plan file
+- **WHEN** the agent writes a plan file under `~/.claude/plans/`
 - **THEN** the gate allows it
 
 ### Requirement: No code before approval
@@ -95,7 +99,7 @@ After approval, the gate SHALL allow installing the project's own declared depen
 - **THEN** the gate allows it
 
 ### Requirement: Never delete in bulk, pipe to a shell, or touch the guards
-At all times, the gate SHALL refuse recursive or forced deletes (`rm -r`, `rm -f`, `find -delete`), except of paths strictly inside the system temporary folder, piping a download into a shell, changes to the gate or the skill (`intheloop setup`), and any read or print of a file named in intheloop's key-file list.
+At all times, the gate SHALL refuse recursive or forced deletes (`rm -r`, `rm -f`, `find -delete`) outside the system temporary folder, piping a download into a shell, key-file reads, and changes to the gate or skill (`intheloop setup`, harness settings files holding the gate hook or plugin, and the intheloop skill folder). Other files in `.claude/` and `.opencode/` SHALL NOT be refused as guard files.
 
 #### Scenario: A recursive delete
 - **WHEN** the agent runs `rm -rf build`
@@ -112,6 +116,10 @@ At all times, the gate SHALL refuse recursive or forced deletes (`rm -r`, `rm -f
 #### Scenario: Disabling the gate
 - **WHEN** the agent runs `intheloop setup --harness opencode --remove`
 - **THEN** the gate refuses with `the gate and the skill are the user's to change`
+
+#### Scenario: Non-guard files in harness folders
+- **WHEN** a change is approved, and the agent writes `.claude/launch.json`
+- **THEN** the gate allows it
 
 ### Requirement: Refusals are recorded
 Each refusal SHALL be appended to `.intheloop/gate.log` in the project (a legacy `.apprentice/gate.log` until the folder is renamed), with the time, the active change if any, the reason, and the first 200 characters of the refused call, with anything that looks like a secret masked. The change's audit record counts these refusals.

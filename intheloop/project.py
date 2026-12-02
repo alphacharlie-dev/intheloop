@@ -237,10 +237,7 @@ def init_project(
         if len(installed) == 1:
             harness = installed[0]
         elif len(installed) > 1:
-            raise UsageError(
-                "both OpenCode and Claude Code have intheloop set up: "
-                "pass --harness opencode or --harness claude"
-            )
+            harness = None
         else:
             raise UsageError(
                 "no harness has intheloop set up: "
@@ -263,7 +260,7 @@ def init_project(
     target.mkdir(parents=True, exist_ok=True)
     existing_repo = _in_git_repo(target)
 
-    tools_arg = ",".join(installed) if len(installed) > 1 else harness
+    tools_arg = ",".join(installed) if len(installed) > 1 else str(harness)
     proc = subprocess.run(
         [openspec_bin, "init", "--tools", tools_arg, "--scope", "project", "--no-animation"],
         cwd=target, capture_output=True, text=True, timeout=60,
@@ -277,27 +274,12 @@ def init_project(
         notes.append(f"renamed legacy {LEGACY_METADATA_DIR}/ to {METADATA_DIR}/")
     (target / METADATA_DIR).mkdir(exist_ok=True)
     meta = read_project(target)
-    if "harness" not in meta:
+    if harness is not None and "harness" not in meta:
         meta["harness"] = harness
         write_project(target, meta)
-    recorded_harness = str(meta["harness"])
+    recorded_harness: str | None = str(meta["harness"]) if meta.get("harness") else None
 
     _ensure_gitignore(target)
-
-    partial_note = (
-        "OpenSpec and .intheloop/ are already in place, before the first git commit; "
-        "fix the problem and run `intheloop init` again to finish"
-    )
-    indexed = False
-    try:
-        cg_proc = subprocess.run([cg_bin, "init", "--yes"], cwd=target, capture_output=True, text=True, timeout=600)
-    except subprocess.TimeoutExpired:
-        raise UsageError(f"codegraph init timed out after 600s ({partial_note})") from None
-    if cg_proc.returncode == 0:
-        indexed = True
-    else:
-        detail = (cg_proc.stderr or cg_proc.stdout).strip()
-        raise UsageError(f"codegraph init failed: {detail[:200]} ({partial_note})")
 
     committed = False
     if not existing_repo:
@@ -313,6 +295,27 @@ def init_project(
             detail = (c_proc.stderr or c_proc.stdout).strip().splitlines()
             msg = detail[0] if detail else "git commit failed"
             notes.append(f"initial git commit skipped ({msg}); set git user.name and user.email")
+
+    if committed:
+        partial_note = (
+            "OpenSpec, .intheloop/ and the first git commit are already in place; "
+            "fix the problem and run `intheloop init` again to finish"
+        )
+    else:
+        partial_note = (
+            "OpenSpec and .intheloop/ are already in place; "
+            "fix the problem and run `intheloop init` again to finish"
+        )
+    indexed = False
+    try:
+        cg_proc = subprocess.run([cg_bin, "init", "--yes"], cwd=target, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise UsageError(f"codegraph init timed out after 600s ({partial_note})") from None
+    if cg_proc.returncode == 0:
+        indexed = True
+    else:
+        detail = (cg_proc.stderr or cg_proc.stdout).strip()
+        raise UsageError(f"codegraph init failed: {detail[:200]} ({partial_note})")
 
     return {
         "root": str(target),

@@ -213,7 +213,7 @@ def _verify_with_harness(
     root: pathlib.Path,
     change: str,
     edited_ms: int,
-    default_harness: str,
+    default_harness: str | None,
     env: Mapping[str, str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     detected = detect_harness(env)
@@ -227,9 +227,22 @@ def _verify_with_harness(
         if res.get("verified"):
             return candidate, res
 
-    if default_harness in checked:
-        return default_harness, checked[default_harness]
-    return default_harness, get_adapter(default_harness).verify_approval(root, change, edited_ms, env=env)
+    if default_harness:
+        if default_harness in checked:
+            return default_harness, checked[default_harness]
+        return default_harness, get_adapter(default_harness).verify_approval(root, change, edited_ms, env=env)
+
+    fallback: dict[str, Any] = {
+        "verified": False,
+        "reason": "no session record to read",
+        "session": None,
+        "answer_time": None,
+    }
+    for res in checked.values():
+        if res.get("reason") and res["reason"] != "no session record to read":
+            fallback = res
+            break
+    return "unknown", fallback
 
 
 def approve_change(
@@ -244,7 +257,8 @@ def approve_change(
     edited_ms = latest_edit_ms(root, change)
 
     meta = read_project(root)
-    default_harness = str(meta.get("harness") or "opencode")
+    raw_default = meta.get("harness")
+    default_harness = str(raw_default) if isinstance(raw_default, str) and raw_default else None
     harness_name, check = _verify_with_harness(root, change, edited_ms, default_harness, env=env)
 
     previous: list[dict[str, str]] = []
