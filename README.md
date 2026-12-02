@@ -4,6 +4,8 @@
 
 The speed of an AI coding agent, with the controls a team needs: a plan you approved, proof it was checked, and an audit trail.
 
+![Agentic engineering, with a human in the loop: requirements, plan, approve, build, verify, release, maintenance](docs/agentic-loop.svg)
+
 intheloop is a thin layer on top of a coding harness ([OpenCode](https://opencode.ai) or [Claude Code](https://www.anthropic.com/claude-code)) and [OpenSpec](https://github.com/Fission-AI/OpenSpec). The harness and its model do the work; intheloop adds what they don't give you:
 
 - **One approval, enforced.** The agent drafts the whole change as an OpenSpec proposal, with any open decisions written as stated defaults, then asks you once: *Approve* or *Change something*. Until you approve, an edit gate inside the harness stops it writing code. Your answer is read back from the harness's own session record, so the approval is verified, not just claimed.
