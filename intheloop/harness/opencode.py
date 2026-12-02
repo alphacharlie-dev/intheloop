@@ -28,13 +28,13 @@ from . import (
 
 HEADER = "Approve plan"
 APPROVE = "Approve"
+DISPLAY_NAME = "OpenCode"
 PLUGIN_SRC = "opencode-plugin.js"
 PLUGIN_NAME = "intheloop-gate.js"
 V1_AGENTS = ("lead-plan", "lead-build")
 V1_OLD_SKILL = "apprentice-teacher"
 LEGACY_SKILL = "apprentice"
 LEGACY_PLUGIN = "apprentice-gate.js"
-TESTED_VERSION = "2.4.1"
 
 
 def config_dir(project: pathlib.Path | None = None, env: Mapping[str, str] | None = None) -> pathlib.Path:
@@ -201,8 +201,9 @@ def setup(
     return {"changed": True, "actions": actions}
 
 
-def harness_version() -> str | None:
-    prog = shutil.which("opencode")
+def harness_version(env: Mapping[str, str] | None = None) -> str | None:
+    path = env.get("PATH") if env is not None else None
+    prog = shutil.which("opencode", path=path)
     if not prog:
         return None
     try:
@@ -211,6 +212,18 @@ def harness_version() -> str | None:
         return m.group(0) if m else None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def check_harness(env: Mapping[str, str] | None = None) -> tuple[bool, str, str | None]:
+    """Report OpenCode as found when either the CLI or the session store exists."""
+    path = env.get("PATH") if env is not None else None
+    cli = shutil.which("opencode", path=path)
+    if cli:
+        ver = harness_version(env)
+        return True, f"opencode ({ver})" if ver else "opencode", None
+    if store_path(env) is not None:
+        return True, "opencode", None
+    return False, "opencode not found", "install OpenCode"
 
 
 # --------------------------------------------------------------------------- session store reading

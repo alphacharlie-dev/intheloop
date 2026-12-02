@@ -11,8 +11,13 @@ from collections.abc import Mapping
 from types import ModuleType
 from typing import Any
 
-from .. import UsageError, __version__
+from .. import SUPPORTED_HARNESSES, UsageError, __version__
 from ..project import check_harness
+
+HARNESS_DISPLAY_NAMES: dict[str, str] = {
+    "opencode": "OpenCode",
+    "claude": "Claude Code",
+}
 
 SKILL_MARKER = ".intheloop-skill.json"
 KNOWN_PROVIDER_HOSTS: dict[str, str] = {
@@ -35,6 +40,23 @@ def get_adapter(harness: str) -> ModuleType:
         return opencode
     from . import claude
     return claude
+
+
+def display_name(harness: str) -> str:
+    return HARNESS_DISPLAY_NAMES.get(harness, harness)
+
+
+def installed_harnesses(
+    project: pathlib.Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Return harnesses that have intheloop's skill and gate set up (current or stale)."""
+    found: list[str] = []
+    for name in SUPPORTED_HARNESSES:
+        inst = get_adapter(name).check_installed(project, env)
+        if inst.get("skill") in ("current", "stale") and inst.get("gate") in ("current", "stale"):
+            found.append(name)
+    return found
 
 
 def package_root() -> pathlib.Path:

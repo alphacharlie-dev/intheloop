@@ -45,11 +45,19 @@ Setup SHALL remove, as listed changes applied on confirmation: what apprentice v
 - **THEN** the skill and the gate are gone, and every other line of the user's configuration is unchanged
 
 ### Requirement: Init makes a project ready
-`intheloop init [dir]` SHALL create the folder if needed, run `openspec init` for the harness with project scope, create `.intheloop/` (which marks the project for the gate), and, outside a git repository, run `git init` and make a first commit so the harness can open it at once. Init SHALL NOT overwrite existing files. In a project that holds a legacy `.apprentice/` and no `.intheloop/`, init SHALL rename the folder to `.intheloop/` (with `git mv` inside a repository).
+`intheloop init [dir]` SHALL select the harness (`--harness`, or the sole set-up harness, else fail and ask for `--harness`), create the folder if needed, run `openspec init` with project scope, create `.intheloop/`, and outside git run `git init` and make a first commit. It SHALL NOT overwrite existing files, SHALL rename a legacy `.apprentice/` to `.intheloop/`, and SHALL name the recorded harness (`OpenCode` or `Claude Code`) in `next:`.
 
 #### Scenario: A new project
 - **WHEN** the user runs `intheloop init ~/dev/notes-app` and the folder does not exist
-- **THEN** the folder holds `openspec/` and the harness's OpenSpec skills, it is a git repository with one commit, and intheloop prints the next step (open the folder in the harness and describe the app)
+- **THEN** the folder holds `openspec/` and the harness's OpenSpec skills, it is a git repository with one commit, and intheloop prints the next step naming the recorded harness (`OpenCode` or `Claude Code`)
+
+#### Scenario: Harness inferred from setup
+- **WHEN** only Claude Code has intheloop set up and the user runs `intheloop init ~/dev/notes-app` without `--harness`
+- **THEN** init configures OpenSpec for Claude Code, records `claude` in `.intheloop/project.json`, and prints `next:` naming `Claude Code`
+
+#### Scenario: Harness ambiguous or not set up
+- **WHEN** both harnesses or neither harness have intheloop set up and the user runs `intheloop init ~/dev/notes-app` without `--harness`
+- **THEN** init exits non-zero asking the user to pass `--harness`, and creates nothing
 
 #### Scenario: An existing repository
 - **WHEN** the user runs `intheloop init` inside an existing git repository with commits
@@ -71,7 +79,7 @@ When the `codegraph` command is installed, `intheloop init --codegraph` SHALL al
 - **THEN** init completes without an index, and prints that `codegraph` is not installed
 
 ### Requirement: Check names a fix for each problem
-`intheloop check` SHALL report, for the current project and harness, whether each of these is ready: Python's version, git with `user.name` and `user.email`, the `openspec` command, the harness, the installed skill and gate (and whether they are current), and OpenSpec in the project. Each problem SHALL come with the command or action that fixes it. Check SHALL exit 0 only when nothing is missing, and SHALL never print a secret, or the user's name or email.
+`intheloop check` SHALL check Python, git (`user.name` and `user.email`), `openspec`, the harness, the installed skill and gate, and OpenSpec in the project. OpenCode SHALL count as found when either the `opencode` command or its session store exists, showing only any found CLI version (never a "tested" version). Each problem SHALL include its fix; check SHALL exit 0 only when all pass, and SHALL never print secrets or personal data.
 
 #### Scenario: Git identity missing
 - **WHEN** git has no `user.email`
@@ -80,6 +88,14 @@ When the `codegraph` command is installed, `intheloop init --codegraph` SHALL al
 #### Scenario: No personal data in the output
 - **WHEN** git has `user.name` and `user.email` set
 - **THEN** check prints `git user.name: set` and `git user.email: set`, never the values
+
+#### Scenario: OpenCode Desktop without the CLI
+- **WHEN** the project uses OpenCode, `opencode` is not on `PATH`, and OpenCode's session store exists
+- **THEN** check reports the harness as ok (`opencode`) without a CLI version
+
+#### Scenario: Harness version shown without a tested version
+- **WHEN** the harness CLI is installed
+- **THEN** check prints the version found (for example `opencode (1.19.6)`) with no "tested" version
 
 #### Scenario: Everything ready
 - **WHEN** every item is ready

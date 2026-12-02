@@ -19,12 +19,12 @@ from . import confirm, copy_skill, expand_home, remove_path, skill_status
 
 HEADER = "Approve plan"
 APPROVE = "Approve"
+DISPLAY_NAME = "Claude Code"
 HOOK_MATCHER = "Write|Edit|MultiEdit|NotebookEdit|Bash"
 HOOK_COMMAND = "intheloop gate --harness claude"
 V1_OLD_SKILL = "apprentice-teacher"
 LEGACY_SKILL = "apprentice"
 LEGACY_HOOK_COMMAND = "apprentice gate --harness claude"
-TESTED_VERSION = "2.1"
 
 
 def config_dir(project: pathlib.Path | None = None, env: Mapping[str, str] | None = None) -> pathlib.Path:
@@ -300,8 +300,9 @@ def setup(
     return {"changed": True, "actions": actions}
 
 
-def harness_version() -> str | None:
-    prog = shutil.which("claude")
+def harness_version(env: Mapping[str, str] | None = None) -> str | None:
+    path = env.get("PATH") if env is not None else None
+    prog = shutil.which("claude", path=path)
     if not prog:
         return None
     try:
@@ -310,6 +311,16 @@ def harness_version() -> str | None:
         return m.group(0) if m else None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def check_harness(env: Mapping[str, str] | None = None) -> tuple[bool, str, str | None]:
+    """Report Claude Code as found when the `claude` command is on PATH."""
+    path = env.get("PATH") if env is not None else None
+    cli = shutil.which("claude", path=path)
+    if cli:
+        ver = harness_version(env)
+        return True, f"claude ({ver})" if ver else "claude", None
+    return False, "claude not found", "install Claude Code"
 
 
 # --------------------------------------------------------------------------- transcript reading

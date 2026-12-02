@@ -108,7 +108,7 @@ Both run in seconds. No other suites.
 ## Risks / Trade-offs
 
 - [Shell heuristics miss a write] → Best effort by design. The never-rules and the outside-project rule are the ones that matter. The rest is backed by the skill, and visible in the ledger through the git diff.
-- [A harness changes its hook payload or session store] → The gate refuses with a clear reason rather than allowing. An unreadable session record gives `verified: false` with a reason, never a crash. `check` reports the harness version against the one tested.
+- [A harness changes its hook payload or session store] → The gate refuses with a clear reason rather than allowing. An unreadable session record gives `verified: false` with a reason, never a crash. `check` reports the harness version when the CLI is installed.
 - [The gate's delay adds up over hundreds of calls] → Python start-up is about 40 ms. The gate imports only what it needs, and doesn't call `openspec` per call.
 - [The agent runs `intheloop approve` without asking the user] → The approval then records `verified: false` with the reason, and the audit marks it `unverified`. Blocking that outright would make a broken session store stop all work. Revisit if trials show agents doing it.
 - [Archive commits files the user didn't mean to commit] → It commits the whole project, as apprentice v1 did. The project's `.gitignore` decides, and `init` writes a sensible default.

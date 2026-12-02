@@ -24,7 +24,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser("init", help="Make a folder ready as an intheloop project.")
     p_init.add_argument("dir", nargs="?", default=".", help="Project folder (default: current directory).")
-    p_init.add_argument("--harness", default="opencode", help=f"Harness to configure ({', '.join(SUPPORTED_HARNESSES)}).")
+    p_init.add_argument(
+        "--harness",
+        default=None,
+        help=f"Harness to configure ({', '.join(SUPPORTED_HARNESSES)}; default: the set-up harness when only one).",
+    )
     p_init.add_argument("--codegraph", action="store_true", help="Also index the project with codegraph.")
 
     sub.add_parser("check", help="Preflight check for the current project and harness.")
@@ -93,7 +97,7 @@ def _run_check() -> int:
     import shutil
     import subprocess
     from . import project
-    from .harness import get_adapter
+    from .harness import get_adapter, installed_harnesses
 
     items: list[tuple[str, bool, str, str | None]] = []
 
@@ -119,18 +123,25 @@ def _run_check() -> int:
         os_ver = subprocess.run([os_bin, "--version"], capture_output=True, text=True).stdout.strip()
         items.append(("openspec", True, os_ver or "installed", None))
     else:
-        items.append(("openspec", False, "not found", "npm install -g @fission-ai/openspec"))
+        items.append(("openspec", False, "not found", "curl -fsSL https://openspec.dev/cli/install.sh | sh"))
 
     root = project.find_root()
     meta = project.read_project(root) if root is not None else {}
-    harness_name = str(meta.get("harness") or ("opencode" if shutil.which("opencode") else ("claude" if shutil.which("claude") else "opencode")))
-    adapter = get_adapter(harness_name)
-    h_ver = adapter.harness_version()
-    tested = getattr(adapter, "TESTED_VERSION", "unknown")
-    if h_ver:
-        items.append(("harness", True, f"{harness_name} ({h_ver}; tested {tested})", None))
+    if meta.get("harness"):
+        harness_name = str(meta["harness"])
     else:
-        items.append(("harness", False, f"{harness_name} not found", f"install {harness_name}"))
+        installed = installed_harnesses(root)
+        if len(installed) == 1:
+            harness_name = installed[0]
+        elif get_adapter("opencode").check_harness()[0]:
+            harness_name = "opencode"
+        elif get_adapter("claude").check_harness()[0]:
+            harness_name = "claude"
+        else:
+            harness_name = "opencode"
+    adapter = get_adapter(harness_name)
+    h_ok, h_detail, h_fix = adapter.check_harness()
+    items.append(("harness", h_ok, h_detail, h_fix))
 
     inst = adapter.check_installed(root)
     fix_setup = f"intheloop setup --harness {harness_name}"
@@ -184,12 +195,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "init":
             from . import project
+            from .harness import display_name
 
             res = project.init_project(args.dir, harness=args.harness, use_codegraph=args.codegraph)
             for note in res["notes"]:
                 print(f"note: {note}")
             print(f"ready: {res['root']}")
-            print(f"next: open {res['root']} in {res['harness']} and describe what to build")
+            print(f"next: open {res['root']} in {display_name(res['harness'])} and describe what to build")
             return 0
         if args.command == "check":
             return _run_check()

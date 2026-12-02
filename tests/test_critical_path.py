@@ -145,6 +145,76 @@ class CriticalPathTest(unittest.TestCase):
             self.assertIsNotNone(err)
             self.assertTrue(err.startswith("intheloop gate:"), f"got {err!r}")
 
+    def test_init_harness_selection_and_check_output(self) -> None:
+        import json
+        import shutil
+        import stat
+
+        with tempfile.TemporaryDirectory(prefix="intheloop-init-check-") as tmp:
+            base = pathlib.Path(tmp)
+            env = self._env(base)
+            subprocess.run(["git", "config", "--global", "user.name", "Trial User"], env=env, check=True)
+            subprocess.run(["git", "config", "--global", "user.email", "trial@example.com"], env=env, check=True)
+
+            # 1. Neither harness set up: init without --harness fails and creates nothing
+            proj_none = base / "proj-none"
+            r_none = self._run("init", str(proj_none), cwd=base, env=env)
+            self.assertNotEqual(r_none.returncode, 0)
+            self.assertIn("--harness", r_none.stderr)
+            self.assertFalse(proj_none.exists())
+
+            # 2. Only Claude Code set up: init without --harness picks claude and prints Claude Code
+            r_setup_claude = self._run("setup", "--harness", "claude", "--yes", cwd=base, env=env)
+            self.assertEqual(r_setup_claude.returncode, 0, r_setup_claude.stderr + r_setup_claude.stdout)
+            proj_claude = base / "proj-claude"
+            r_init_claude = self._run("init", str(proj_claude), cwd=base, env=env)
+            self.assertEqual(r_init_claude.returncode, 0, r_init_claude.stderr + r_init_claude.stdout)
+            self.assertIn("in Claude Code", r_init_claude.stdout)
+            meta = json.loads((proj_claude / ".intheloop" / "project.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["harness"], "claude")
+
+            # 3. Both harnesses set up: init without --harness fails; with --harness opencode works
+            r_setup_oc = self._run("setup", "--harness", "opencode", "--yes", cwd=base, env=env)
+            self.assertEqual(r_setup_oc.returncode, 0, r_setup_oc.stderr + r_setup_oc.stdout)
+            proj_both = base / "proj-both"
+            r_both = self._run("init", str(proj_both), cwd=base, env=env)
+            self.assertNotEqual(r_both.returncode, 0)
+            self.assertIn("--harness", r_both.stderr)
+            self.assertFalse(proj_both.exists())
+
+            r_init_oc = self._run("init", str(proj_both), "--harness", "opencode", cwd=base, env=env)
+            self.assertEqual(r_init_oc.returncode, 0, r_init_oc.stderr + r_init_oc.stdout)
+            self.assertIn("in OpenCode", r_init_oc.stdout)
+
+            # 4. check with OpenCode Desktop session store only (no opencode CLI on PATH)
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            for tool in ("git", "openspec"):
+                real = shutil.which(tool)
+                if real:
+                    os.symlink(real, bin_dir / tool)
+            env_desktop = {**env, "PATH": str(bin_dir)}
+            r_missing = self._run("check", cwd=proj_both, env=env_desktop)
+            self.assertNotEqual(r_missing.returncode, 0)
+            self.assertIn("[fail] harness: opencode not found", r_missing.stdout)
+
+            store = pathlib.Path(env["XDG_DATA_HOME"]) / "opencode" / "opencode.db"
+            store.parent.mkdir(parents=True, exist_ok=True)
+            store.write_bytes(b"")
+            r_desktop = self._run("check", cwd=proj_both, env=env_desktop)
+            self.assertEqual(r_desktop.returncode, 0, r_desktop.stdout + r_desktop.stderr)
+            self.assertIn("[ok]   harness: opencode\n", r_desktop.stdout)
+            self.assertNotIn("tested", r_desktop.stdout)
+
+            # 5. check with opencode CLI shows version found and no "tested" version
+            fake_oc = bin_dir / "opencode"
+            fake_oc.write_text("#!/bin/sh\necho 1.19.6\n", encoding="utf-8")
+            fake_oc.chmod(fake_oc.stat().st_mode | stat.S_IEXEC)
+            r_cli = self._run("check", cwd=proj_both, env=env_desktop)
+            self.assertEqual(r_cli.returncode, 0, r_cli.stdout + r_cli.stderr)
+            self.assertIn("[ok]   harness: opencode (1.19.6)\n", r_cli.stdout)
+            self.assertNotIn("tested", r_cli.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,19 +15,37 @@ intheloop is a thin layer on top of a coding harness ([OpenCode](https://opencod
 
 It is plain Python (3.10+, standard library only), and runs on **Linux and macOS**. Windows is not supported.
 
-> **Status:** experimental. Tested with OpenCode 2.4.1 and OpenSpec 2.2.0. The Claude Code adapter is implemented but has had less real-world use.
+> **Status:** experimental. Tested in OpenCode Desktop, with OpenSpec 2.2.0. The Claude Code adapter is implemented but not yet tested.
 
 ## Requirements
+
+Install the requirements first, then intheloop, then run `intheloop setup`, then `intheloop init`. After installing anything, open a new terminal so the new commands are on your `PATH`. Run `intheloop check` at any point — it lists anything still missing, with the command that fixes it.
 
 | What | Why | Install |
 |---|---|---|
 | Python 3.10+ | runs intheloop | usually already there |
-| git, with `user.name` and `user.email` set | one commit per change | your package manager |
-| Node.js | runs the OpenSpec CLI | your package manager, or nodejs.org |
-| OpenSpec CLI | plans and specs | `npm install -g @fission-ai/openspec@latest` |
-| OpenCode **or** Claude Code | the coding agent | see their sites |
+| git, with `user.name` and `user.email` set | one commit per change | your package manager, then `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` |
+| OpenSpec CLI | plans and specs | `curl -fsSL https://openspec.dev/cli/install.sh \| sh` (standalone, no Node.js needed), or `npm install -g @fission-ai/openspec@latest` if you already use Node |
+| OpenCode (Desktop, CLI or both) **or** Claude Code | the coding agent | see below |
 | pipx or uv | installs intheloop as a command | `pipx` from your package manager, or uv from astral.sh |
 | CodeGraph (optional) | code search for larger projects | only if you want `init --codegraph` |
+
+### Your coding agent
+
+**OpenCode.** Use Desktop, the CLI or both. Install the CLI even if you work in Desktop, so you can work in either.
+
+- Desktop: download it from [opencode.ai](https://opencode.ai).
+- CLI: `curl -fsSL https://opencode.ai/install | bash`
+
+**Claude Code:** install it from [anthropic.com/claude-code](https://www.anthropic.com/claude-code).
+
+**Keep it recent.** intheloop is tested against current releases.
+
+- OpenCode CLI: `opencode upgrade`. If `opencode --version` still shows 1.x, run `opencode upgrade --major`. A fresh install can start on 1.x.
+- Claude Code: `claude update`.
+- OpenCode Desktop: update it the way you installed it.
+
+If you installed any of these through a package manager (Flatpak, Snap, Homebrew, npm), update it there instead, not with the commands above.
 
 ## Install
 

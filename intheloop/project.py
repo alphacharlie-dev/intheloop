@@ -217,14 +217,37 @@ def _ensure_gitignore(target: pathlib.Path) -> None:
             handle.write(prefix + "\n".join(missing) + "\n")
 
 
-def init_project(directory: str = ".", harness: str = "opencode", use_codegraph: bool = False) -> dict[str, Any]:
+def init_project(
+    directory: str = ".",
+    harness: str | None = None,
+    use_codegraph: bool = False,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    from .harness import installed_harnesses
+
     check_platform()
-    check_harness(harness)
+    target = pathlib.Path(directory).expanduser().resolve()
+    if harness is not None:
+        check_harness(harness)
+    else:
+        installed = installed_harnesses(target, env)
+        if len(installed) == 1:
+            harness = installed[0]
+        elif len(installed) > 1:
+            raise UsageError(
+                "both OpenCode and Claude Code have intheloop set up: "
+                "pass --harness opencode or --harness claude"
+            )
+        else:
+            raise UsageError(
+                "no harness has intheloop set up: "
+                "pass --harness opencode or --harness claude (or run `intheloop setup --harness <name>` first)"
+            )
+
     openspec_bin = shutil.which("openspec")
     if openspec_bin is None:
         raise UsageError("openspec is not on PATH: install OpenSpec, then run `intheloop init` again")
 
-    target = pathlib.Path(directory).expanduser().resolve()
     target.mkdir(parents=True, exist_ok=True)
     existing_repo = _in_git_repo(target)
 
@@ -244,6 +267,7 @@ def init_project(directory: str = ".", harness: str = "opencode", use_codegraph:
     if "harness" not in meta:
         meta["harness"] = harness
         write_project(target, meta)
+    recorded_harness = str(meta["harness"])
 
     _ensure_gitignore(target)
 
@@ -277,7 +301,7 @@ def init_project(directory: str = ".", harness: str = "opencode", use_codegraph:
 
     return {
         "root": str(target),
-        "harness": harness,
+        "harness": recorded_harness,
         "existing_repo": existing_repo,
         "committed": committed,
         "indexed": indexed,
