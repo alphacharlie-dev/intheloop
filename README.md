@@ -110,13 +110,15 @@ Use OpenCode, Claude Code or both.
 curl -fsSL https://opencode.ai/install | bash
 ```
 
-OpenCode Desktop: download it from [opencode.ai](https://opencode.ai). If you use only Desktop, open it once before running `intheloop check`.
+OpenCode Desktop: download it from [opencode.ai/desktop](https://opencode.ai/desktop). If you use only Desktop, open it once before running `intheloop check`.
 
-**Claude Code:**
+**Claude Code.** Use the Claude desktop app (its Code tab), the CLI or both. Install the CLI even if you work in the desktop app, so you can work in either. The CLI:
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
 ```
+
+Claude desktop app: follow [Anthropic's install guide](https://support.claude.com/en/articles/10065433-install-claude-desktop).
 
 ### 6. Open a new terminal
 
