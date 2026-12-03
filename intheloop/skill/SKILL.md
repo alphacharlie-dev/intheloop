@@ -49,7 +49,7 @@ You work on top of OpenSpec's own skills (`openspec-propose`, `openspec-apply-ch
 ## 5. Close and report
 
 - Add a `## Decided without the user` section to `openspec/changes/<change>/proposal.md` listing every decision you took without asking (this section does not void approval).
-- Run `intheloop archive <change>` to run verify, archive in OpenSpec, make one git commit, and append to the audit ledger (inspect history with `intheloop ledger audit`).
+- Run `intheloop archive <change>` to run verify, archive in OpenSpec, make one git commit, and append to the audit ledger (inspect history with `intheloop ledger audit`). When the user asks to see the ledger, run `intheloop ledger audit --project` and show every column, including who approved each change.
 - Send the final report with these six sections **in order**:
   1. **Decided without the user**
   2. **Tested** (scenarios automated and manual)
@@ -57,3 +57,4 @@ You work on top of OpenSpec's own skills (`openspec-propose`, `openspec-apply-ch
   4. **Commit** (short SHA and message)
   5. **Manual checklist** (from `tests/manual.md`)
   6. **Suggested next change**
+- End the report with the ledger table that `intheloop archive` printed, unchanged.

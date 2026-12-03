@@ -7,7 +7,7 @@ A tamper-evident, append-only record of every archived change: who approved it, 
 ## Requirements
 
 ### Requirement: One record per archived change
-The ledger SHALL be one JSON object per line, in `$INTHELOOP_HOME/ledger.jsonl` (default `~/.intheloop/ledger.jsonl`), shared by every project. Each archived change SHALL add one record, `"type": "change"`, identifying it by `project` (absolute path), `change`, `hash` (the approval hash), `approved` (user, time, verified, reason, session, previous approvals) and `archived` (the time).
+The ledger SHALL be one JSON object per line, in `$INTHELOOP_HOME/ledger.jsonl` (default `~/.intheloop/ledger.jsonl`), shared by every project. Each archived change SHALL add one record, `"type": "change"`, identifying it by `project` (absolute path), `change`, `hash` (the approval hash), `approved` (user, the approver's git name when the approval recorded one, time, verified, reason, session, previous approvals) and `archived` (the time).
 
 #### Scenario: A complete record
 - **WHEN** `add-dark-mode` is archived after a verified approval and a clean verify
@@ -53,11 +53,15 @@ Each new line SHALL carry `prev`: the SHA-256 of the previous line's exact bytes
 - **THEN** its `prev` equals the SHA-256 of the line before it
 
 ### Requirement: Ledger audit
-`intheloop ledger audit [--project <dir>]` SHALL check the chain and print `chain intact` or `chain broken at line <n>`, then one row per change: change, approved by and when (marked `unverified` when not verified), harness and models, files, verify result, commit, and the number of deviations. `--json` prints the same as JSON. A broken chain makes audit exit non-zero.
+`intheloop ledger audit [--project <dir>]` SHALL check the chain and print `chain intact` or `chain broken at line <n>`, then one row per change with a column for each of: the change; approved by (`<name> (<account>)`, or the account alone for a record without a name); approved at; verified (`yes` or `no`); harness and models; files; verify result; commit; and the number of deviations. `--json` prints the same as JSON. A broken chain makes audit exit non-zero.
 
 #### Scenario: Intact
 - **WHEN** no line has been altered
 - **THEN** audit prints `chain intact` and the table, and exits 0
+
+#### Scenario: Who approved, and when
+- **WHEN** one record holds the name `Michael Mullins` for the account `michaelmullins` and was approved at `2026-12-03T10:12:42`, and an older one holds the account only
+- **THEN** the rows show `Michael Mullins (michaelmullins)` and `michaelmullins` under `APPROVED BY`, the first with `2026-12-03 10:12` under `APPROVED AT`, and `yes` or `no` under `VERIFIED`
 
 #### Scenario: An edited line
 - **WHEN** someone edits the third line of the ledger by hand

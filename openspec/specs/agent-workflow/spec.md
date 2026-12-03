@@ -127,11 +127,22 @@ Before archiving, the agent SHALL add `## Decided without the user` to `proposal
 - **THEN** that choice is listed under `## Decided without the user` before archive runs
 
 ### Requirement: The report
-The final message SHALL hold, in this order: what was decided without the user; what was tested (scenarios automated and manual); how to start or try the result (the exact command and address); the commit; the manual checklist; and a suggested next change.
+The final message SHALL hold, in this order: what was decided without the user; what was tested (scenarios automated and manual); how to start or try the result (the exact command and address); the commit; the manual checklist; a suggested next change; and, last, the ledger table exactly as `intheloop archive` printed it, with no row or value dropped or reworded.
 
 #### Scenario: The report
 - **WHEN** archive succeeds
-- **THEN** the final message holds the six parts in order, with the exact command to start the app
+- **THEN** the final message holds the six parts in order, with the exact command to start the app, and ends with the ledger table unchanged, showing who approved the change
+
+#### Scenario: The ledger table is passed on whole
+- **WHEN** `intheloop archive` printed a table with `| Approved by | Michael Mullins (michaelmullins) |` and `| Approved at | 2026-12-03 10:12 |`
+- **THEN** the final message shows both rows as printed, not the time alone
+
+### Requirement: The ledger on request
+When the user asks to see the ledger, the agent SHALL run `intheloop ledger audit --project` and show every column, including who approved each change.
+
+#### Scenario: Show me the ledger
+- **WHEN** the user says "show me the ledger"
+- **THEN** the agent runs `intheloop ledger audit --project` and shows every column of its table, with the approver, the time and `yes` or `no` for each change
 
 ### Requirement: The next change
 A new request on a project with archived changes SHALL start a new change, drafted against the current specs, whose MODIFIED requirements restate every scenario they keep. Only one change SHALL be in progress at a time, and pending unapproved changes SHALL be named to the user before another starts.

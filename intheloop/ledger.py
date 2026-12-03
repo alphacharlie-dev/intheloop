@@ -12,9 +12,13 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import UsageError
+from .harness import display_name
 from .project import intheloop_home
 
-AUDIT_HEADINGS = ("CHANGE", "APPROVED", "HARNESS", "MODELS", "FILES", "VERIFY", "COMMIT", "DEVIATIONS")
+AUDIT_HEADINGS = (
+    "CHANGE", "APPROVED BY", "APPROVED AT", "VERIFIED",
+    "HARNESS", "MODELS", "FILES", "VERIFY", "COMMIT", "DEVIATIONS",
+)
 
 
 def ledger_path(env: Mapping[str, str] | None = None) -> pathlib.Path:
@@ -23,6 +27,10 @@ def ledger_path(env: Mapping[str, str] | None = None) -> pathlib.Path:
 
 def now_iso() -> str:
     return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def chain_status(ok: bool, broken_line: int | None) -> str:
+    return "chain intact" if ok else f"chain broken at line {broken_line}"
 
 
 def extract_host(url_or_host: str | None) -> str:
@@ -192,19 +200,46 @@ def _files_cell(rec: Mapping[str, Any]) -> str:
     return "-"
 
 
-def _verify_cell(rec: Mapping[str, Any]) -> str:
-    v = rec.get("verify")
-    if not isinstance(v, Mapping):
-        return "-"
+def _verify_counts(v: Mapping[str, Any]) -> tuple[str, int | None, Any]:
+    """(status, scenarios covered, scenarios total) from a record's verify block."""
     status = "pass" if v.get("ok") else "fail"
     total = v.get("scenarios")
     if total is None:
-        return status
+        return status, None, None
     if "automated" in v:
         covered = int(v.get("automated") or 0) + int(v.get("manual") or 0)
     else:
         covered = int(v.get("covered") or 0)
-    return f"{status} {covered}/{total}"
+    return status, covered, total
+
+
+def _verify_cell(rec: Mapping[str, Any]) -> str:
+    v = rec.get("verify")
+    if not isinstance(v, Mapping):
+        return "-"
+    status, covered, total = _verify_counts(v)
+    return f"{status} {covered}/{total}" if total is not None else status
+
+
+def approver_label(app: Mapping[str, Any]) -> str:
+    """`<git name> (<account>)`, the account alone when no name was recorded, or `-`."""
+    user = str(app.get("user") or "").strip()
+    name = str(app.get("name") or "").strip()
+    if name and user:
+        return f"{name} ({user})"
+    return user or name or "-"
+
+
+def _minute(value: Any) -> str:
+    """`2026-12-03 10:12` from a recorded ISO time; the raw text when it doesn't parse."""
+    raw = str(value or "").strip()
+    if not raw:
+        return "-"
+    try:
+        parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return raw
+    return parsed.isoformat(timespec="minutes").replace("T", " ")
 
 
 def _layout(rows: Sequence[Sequence[str]], right: Sequence[int] = ()) -> list[str]:
@@ -217,16 +252,13 @@ def _layout(rows: Sequence[Sequence[str]], right: Sequence[int] = ()) -> list[st
 
 
 def format_audit_text(result: Mapping[str, Any]) -> str:
-    status = "chain intact" if result["ok"] else f"chain broken at line {result['broken_line']}"
+    status = chain_status(result["ok"], result["broken_line"])
     changes = result.get("changes") or []
     if not changes:
         return f"{status}\n(no changes recorded)"
     rows: list[list[str]] = [list(AUDIT_HEADINGS)]
     for rec in changes:
         app = rec.get("approved") if isinstance(rec.get("approved"), Mapping) else {}
-        user = app.get("user") or "-"
-        when = app.get("time") or "-"
-        approved = f"{user} {when}" + ("" if app.get("verified") else " (unverified)")
         g = rec.get("git") if isinstance(rec.get("git"), Mapping) else {}
         if g.get("commit"):
             commit_cell = f"{str(g['commit'])[:7]}{'*' if g.get('dirty') else ''}"
@@ -238,7 +270,9 @@ def format_audit_text(result: Mapping[str, Any]) -> str:
         devs = rec.get("deviations") if isinstance(rec.get("deviations"), list) else []
         rows.append([
             str(rec.get("change") or "-"),
-            approved,
+            approver_label(app),
+            _minute(app.get("time")),
+            "yes" if app.get("verified") else "no",
             _harness_cell(rec),
             _models_cell(rec),
             _files_cell(rec),
@@ -246,4 +280,77 @@ def format_audit_text(result: Mapping[str, Any]) -> str:
             commit_cell,
             str(len(devs)),
         ])
-    return "\n".join([status, *_layout(rows, right=(4, 7))])
+    return "\n".join([status, *_layout(rows, right=(6, 9))])
+
+
+def _display_harness_cell(h: Any) -> str:
+    """`Claude Code 2.1.334`: the harness's display name and version, or `unknown`."""
+    if not isinstance(h, Mapping):
+        return "unknown"
+    name = str(h.get("name") or "").strip()
+    ver = str(h.get("version") or "").strip()
+    label = display_name(name) if name else ""
+    if label and ver.lower().startswith(label.lower()):
+        return ver
+    return f"{label} {ver}".strip() or "unknown"
+
+
+def _model_names(rec: Mapping[str, Any]) -> list[str]:
+    names: list[str] = []
+    for item in rec.get("models") or []:
+        if isinstance(item, Mapping):
+            model = str(item.get("model") or "").strip()
+            if model and model not in names:
+                names.append(model)
+    return names
+
+
+def _md_cell(value: str) -> str:
+    """Text safe for one Markdown table cell: no line breaks, pipes escaped."""
+    return " ".join(value.split()).replace("|", "\\|")
+
+
+def format_entry_table(record: Mapping[str, Any], chain: Mapping[str, Any]) -> str:
+    """One ledger record as a two-column Markdown table, as `intheloop archive` ends by printing."""
+    app = record.get("approved") if isinstance(record.get("approved"), Mapping) else {}
+    v = record.get("verify") if isinstance(record.get("verify"), Mapping) else {}
+    g = record.get("git") if isinstance(record.get("git"), Mapping) else {}
+
+    if app.get("verified"):
+        verified = "yes"
+    else:
+        reason = str(app.get("reason") or "").strip()
+        verified = f"no ({reason})" if reason else "no"
+
+    status, covered, total = _verify_counts(v)
+    tests = status
+    if total is not None:
+        tests = (
+            f"{status}, {covered}/{total} scenarios "
+            f"({int(v.get('automated') or 0)} automated, {int(v.get('manual') or 0)} manual)"
+        )
+
+    if g.get("commit"):
+        commit = str(g["commit"])[:7] + (" (dirty)" if g.get("dirty") else "")
+    elif g.get("reason"):
+        commit = f"none ({g['reason']})"
+    else:
+        commit = "none"
+
+    devs = record.get("deviations") if isinstance(record.get("deviations"), list) else []
+    rows = [
+        ("Change", str(record.get("change") or "-")),
+        ("Approved by", approver_label(app)),
+        ("Approved at", _minute(app.get("time"))),
+        ("Verified approval", verified),
+        ("Harness", _display_harness_cell(record.get("harness"))),
+        ("Model", ", ".join(_model_names(record)) or "unknown"),
+        ("Tests", tests),
+        ("Files", _files_cell(record)),
+        ("Commit", commit),
+        ("Deviations", str(len(devs))),
+        ("Ledger", chain_status(chain["ok"], chain["broken_line"])),
+    ]
+    return "\n".join(
+        ["| Field | Value |", "|---|---|", *(f"| {field} | {_md_cell(value)} |" for field, value in rows)]
+    )

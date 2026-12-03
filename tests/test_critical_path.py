@@ -3,12 +3,26 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+TABLE_HEADINGS = ["CHANGE", "APPROVED BY", "APPROVED AT", "VERIFIED", "HARNESS", "MODELS", "FILES", "VERIFY", "COMMIT", "DEVIATIONS"]
+
+
+def _table(stdout: str) -> list[str]:
+    """The 13 lines of the ledger table `archive` ends with (header, rule, 11 rows)."""
+    return stdout.rstrip().splitlines()[-13:]
+
+
+def _cells(row: str) -> list[str]:
+    """The cells of one row of the plain-text audit table (columns are two or more spaces apart)."""
+    return re.split(r"\s{2,}", row.strip())
 
 
 class CriticalPathTest(unittest.TestCase):
@@ -31,6 +45,9 @@ class CriticalPathTest(unittest.TestCase):
         }
 
     def test_full_change_lifecycle(self) -> None:
+        import getpass
+        import json
+
         with tempfile.TemporaryDirectory(prefix="intheloop-crit-") as tmp:
             base = pathlib.Path(tmp)
             env = self._env(base)
@@ -62,10 +79,13 @@ class CriticalPathTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Approve
+            # Approve: the record holds the approver's git name next to the account
             r_app = self._run("approve", "add-greeting", cwd=proj, env=env)
             self.assertEqual(r_app.returncode, 0, r_app.stderr + r_app.stdout)
             self.assertIn("approved add-greeting", r_app.stdout)
+            app_rec = json.loads((proj / ".intheloop" / "approvals" / "add-greeting.json").read_text(encoding="utf-8"))
+            self.assertEqual(app_rec["name"], "Trial User")
+            self.assertEqual(app_rec["user"], getpass.getuser())
 
             # Build code + passing test with marker + tick task + Decided without the user
             (proj / "greet.py").write_text("def greet(name: str) -> str:\n    return f'Hello, {name}!'\n", encoding="utf-8")
@@ -106,9 +126,34 @@ class CriticalPathTest(unittest.TestCase):
             # Without a session record, archive must record "unknown" (never PATH CLI version)
             r_aud_json = self._run("ledger", "audit", "--project", str(proj), "--json", cwd=proj, env=env)
             self.assertEqual(r_aud_json.returncode, 0, r_aud_json.stderr)
-            import json
             aud_data = json.loads(r_aud_json.stdout)
             self.assertEqual(aud_data["changes"][-1]["harness"]["version"], "unknown")
+            entry = aud_data["changes"][-1]
+            self.assertEqual(entry["approved"]["name"], "Trial User")
+
+            # Who approved, and when, each in their own column
+            account = getpass.getuser()
+            aud_lines = r_aud.stdout.splitlines()
+            self.assertEqual(_cells(aud_lines[1]), TABLE_HEADINGS)
+            self.assertEqual(
+                _cells(aud_lines[2])[:4],
+                ["add-greeting", f"Trial User ({account})", entry["approved"]["time"][:16].replace("T", " "), "no"],
+            )
+
+            # Archive ends with the ledger entry it wrote, as a Markdown table
+            table = _table(r_arc.stdout)
+            self.assertEqual(table[0], "| Field | Value |")
+            self.assertIn("| Change | add-greeting |", table)
+            self.assertIn(f"| Approved by | Trial User ({account}) |", table)
+            self.assertRegex(table[4], r"\| Approved at \| \d{4}-\d\d-\d\d \d\d:\d\d \|")
+            self.assertIn("| Verified approval | no (no session record to read) |", table)
+            self.assertRegex(table[6], r"\| Harness \| (OpenCode|Claude Code) unknown \|")
+            self.assertIn("| Model | unknown |", table)
+            self.assertIn("| Tests | pass, 1/1 scenarios (1 automated, 0 manual) |", table)
+            self.assertIn(f"| Files | {len(entry['files'])} |", table)
+            self.assertIn(f"| Commit | {entry['git']['commit'][:7]} |", table)
+            self.assertIn("| Deviations | 0 |", table)
+            self.assertEqual(table[-1], "| Ledger | chain intact |")
 
     def test_legacy_apprentice_project(self) -> None:
         # A project folder made under the previous name (.apprentice/, no .intheloop/):
@@ -360,6 +405,7 @@ class CriticalPathTest(unittest.TestCase):
             self.assertIsNone(claude.session_version(proj, None, env=env))
 
     def test_per_approval_harness_and_failed_codegraph_recovery(self) -> None:
+        import getpass
         import json
         import shutil
         import stat
@@ -478,6 +524,31 @@ class CriticalPathTest(unittest.TestCase):
             entry = json.loads(r_aud.stdout)["changes"][-1]
             self.assertEqual(entry["harness"], {"name": "claude", "version": "2.1.99"})
             self.assertEqual(entry["models"], [{"model": "claude-sonnet-4-6", "host": "api.anthropic.com"}])
+            self.assertEqual(entry["approved"]["name"], "Trial User")
+
+            # The table archive ended with names the approver, the verified approval, the display name and the model
+            table = _table(r_arc.stdout)
+            self.assertEqual(table[0], "| Field | Value |")
+            self.assertIn("| Change | add-ping |", table)
+            self.assertIn(f"| Approved by | Trial User ({getpass.getuser()}) |", table)
+            self.assertIn("| Verified approval | yes |", table)
+            self.assertIn("| Harness | Claude Code 2.1.99 |", table)
+            self.assertIn("| Model | claude-sonnet-4-6 |", table)
+            self.assertIn("| Tests | pass, 1/1 scenarios (1 automated, 0 manual) |", table)
+            self.assertEqual(table[-1], "| Ledger | chain intact |")
+
+            r_aud_txt = self._run("ledger", "audit", "--project", str(proj), cwd=proj, env=env_clean)
+            self.assertEqual(r_aud_txt.returncode, 0, r_aud_txt.stderr + r_aud_txt.stdout)
+            self.assertEqual(
+                _cells(r_aud_txt.stdout.splitlines()[2])[:5],
+                [
+                    "add-ping",
+                    f"Trial User ({getpass.getuser()})",
+                    entry["approved"]["time"][:16].replace("T", " "),
+                    "yes",
+                    "claude 2.1.99",
+                ],
+            )
 
             # 3. No default harness and no detectable harness -> approve records "unknown", archive succeeds
             proj_unk = base / "unknown-harness-app"
@@ -514,6 +585,24 @@ class CriticalPathTest(unittest.TestCase):
             entry_u = json.loads(r_aud_u.stdout)["changes"][-1]
             self.assertEqual(entry_u["harness"], {"name": "unknown", "version": "unknown"})
             self.assertEqual(entry_u["models"], [])
+            # An unverified approval in an unknown harness says so, with the reason
+            table_u = _table(r_arc_u.stdout)
+            self.assertIn("| Change | add-hi |", table_u)
+            self.assertIn("| Verified approval | no (no session record to read) |", table_u)
+            self.assertIn("| Harness | unknown |", table_u)
+            self.assertIn("| Model | unknown |", table_u)
+            r_aud_u_txt = self._run("ledger", "audit", "--project", str(proj_unk), cwd=proj_unk, env=env_clean)
+            self.assertEqual(r_aud_u_txt.returncode, 0, r_aud_u_txt.stderr + r_aud_u_txt.stdout)
+            self.assertEqual(
+                _cells(r_aud_u_txt.stdout.splitlines()[2])[:5],
+                [
+                    "add-hi",
+                    f"Trial User ({getpass.getuser()})",
+                    entry_u["approved"]["time"][:16].replace("T", " "),
+                    "no",
+                    "unknown",
+                ],
+            )
 
     def test_claude_slug_and_opencode_paths_with_spaces_and_dots(self) -> None:
         import json
@@ -618,6 +707,161 @@ class CriticalPathTest(unittest.TestCase):
             self.assertEqual(
                 opencode.session_models(proj, "ses_sp", env=env),
                 [{"model": "deepseek-chat", "host": "api.deepseek.com"}],
+            )
+
+    def test_ledger_tables(self) -> None:
+        from intheloop import ledger
+
+        intact = {"ok": True, "broken_line": None}
+        recorded = {
+            "type": "change",
+            "change": "add-dns-lookup-app",
+            "approved": {
+                "user": "michaelmullins", "name": "Michael Mullins", "time": "2026-12-03T10:12:42",
+                "verified": True, "reason": None, "session": "s1", "previous": [],
+            },
+            "harness": {"name": "claude", "version": "2.1.334"},
+            "models": [
+                {"model": "claude-opus-5-5", "host": "api.anthropic.com"},
+                {"model": "claude-opus-5-5", "host": "api.anthropic.com"},
+                {"model": "claude-sonnet-4-6", "host": "api.anthropic.com"},
+            ],
+            "verify": {"ok": True, "scenarios": 23, "automated": 21, "manual": 2, "uncovered": 0},
+            "files": [{}] * 23,
+            "git": {"commit": "a3976b0123456789", "dirty": False},
+            "deviations": [],
+        }
+        self.assertEqual(ledger.format_entry_table(recorded, intact).splitlines(), [
+            "| Field | Value |",
+            "|---|---|",
+            "| Change | add-dns-lookup-app |",
+            "| Approved by | Michael Mullins (michaelmullins) |",
+            "| Approved at | 2026-12-03 10:12 |",
+            "| Verified approval | yes |",
+            "| Harness | Claude Code 2.1.334 |",
+            "| Model | claude-opus-5-5, claude-sonnet-4-6 |",
+            "| Tests | pass, 23/23 scenarios (21 automated, 2 manual) |",
+            "| Files | 23 |",
+            "| Commit | a3976b0 |",
+            "| Deviations | 0 |",
+            "| Ledger | chain intact |",
+        ])
+        # OpenCode is named by its display name too; a dirty tree is said next to the commit
+        opencode = {**recorded, "harness": {"name": "opencode", "version": "2.4.1"}, "git": {"commit": "a3976b0123456789", "dirty": True}}
+        self.assertIn("| Harness | OpenCode 2.4.1 |", ledger.format_entry_table(opencode, intact))
+        self.assertIn("| Commit | a3976b0 (dirty) |", ledger.format_entry_table(opencode, intact))
+
+        # A record from before the name was recorded: the account alone, and no commit with its reason
+        older = {
+            **recorded,
+            "change": "older-change",
+            "approved": {"user": "michaelmullins", "time": "2026-12-01T09:05:11", "verified": False, "reason": "no session record to read"},
+            "harness": {"name": "claude", "version": "unknown"},
+            "models": [],
+            "git": {"commit": None, "reason": 'git identity missing; run git config --global user.name "<Your Name>"'},
+            "deviations": [{"what": "re-approved (previous 0123abcd)", "time": "t"}],
+        }
+        self.assertEqual(ledger.format_entry_table(older, {"ok": False, "broken_line": 7}).splitlines()[2:], [
+            "| Change | older-change |",
+            "| Approved by | michaelmullins |",
+            "| Approved at | 2026-12-01 09:05 |",
+            "| Verified approval | no (no session record to read) |",
+            "| Harness | Claude Code unknown |",
+            "| Model | unknown |",
+            "| Tests | pass, 23/23 scenarios (21 automated, 2 manual) |",
+            "| Files | 23 |",
+            '| Commit | none (git identity missing; run git config --global user.name "<Your Name>") |',
+            "| Deviations | 1 |",
+            "| Ledger | chain broken at line 7 |",
+        ])
+
+        # Audit: one column each for who, when, and whether it was verified
+        lines = ledger.format_audit_text({"ok": True, "broken_line": None, "changes": [older, recorded]}).splitlines()
+        self.assertEqual(lines[0], "chain intact")
+        self.assertEqual(_cells(lines[1]), TABLE_HEADINGS)
+        self.assertEqual(_cells(lines[2])[:5], ["older-change", "michaelmullins", "2026-12-01 09:05", "no", "claude unknown"])
+        self.assertEqual(_cells(lines[3])[:5], ["add-dns-lookup-app", "Michael Mullins (michaelmullins)", "2026-12-03 10:12", "yes", "claude 2.1.334"])
+
+        # A pipe in a name can't break the Markdown table
+        piped = {**recorded, "approved": {**recorded["approved"], "name": "Ann | Bob"}}
+        self.assertIn("| Approved by | Ann \\| Bob (michaelmullins) |", ledger.format_entry_table(piped, intact))
+
+    def test_approver_name_from_git(self) -> None:
+        import getpass
+        import json
+
+        with tempfile.TemporaryDirectory(prefix="intheloop-gitname-") as tmp:
+            base = pathlib.Path(tmp)
+            env = self._env(base)
+            subprocess.run(["git", "config", "--global", "user.name", "Trial User"], env=env, check=True)
+            subprocess.run(["git", "config", "--global", "user.email", "trial@example.com"], env=env, check=True)
+            # Git then sees neither the user's global config nor the system's: no name anywhere
+            env_noname = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            account = getpass.getuser()
+
+            proj = base / "no-name-app"
+            r_init = self._run("init", str(proj), "--harness", "opencode", cwd=base, env=env)
+            self.assertEqual(r_init.returncode, 0, r_init.stderr + r_init.stdout)
+            cdir = proj / "openspec" / "changes" / "add-bye"
+            (cdir / "specs" / "bye").mkdir(parents=True)
+            (cdir / "proposal.md").write_text("## Why\nBye.\n\n## What Changes\n- Add bye.\n", encoding="utf-8")
+            (cdir / "tasks.md").write_text("## 1. Bye\n- [ ] 1.1 Say bye\n", encoding="utf-8")
+            (cdir / "specs" / "bye" / "spec.md").write_text(
+                "## ADDED Requirements\n\n### Requirement: Bye\nThe app SHALL say bye.\n\n"
+                "#### Scenario: Says bye\n- **WHEN** run\n- **THEN** prints bye\n",
+                encoding="utf-8",
+            )
+            approval_file = proj / ".intheloop" / "approvals" / "add-bye.json"
+
+            def approve() -> dict:
+                r = self._run("approve", "add-bye", cwd=proj, env=env_noname)
+                self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+                return json.loads(approval_file.read_text(encoding="utf-8"))
+
+            # 1. No name anywhere: approve still succeeds; the record keeps the account and has no `name`
+            rec = approve()
+            self.assertEqual(rec["user"], account)
+            self.assertNotIn("name", rec)
+
+            # 2. A name set for the project is the name git resolves for it, over the global "Trial User"
+            subprocess.run(["git", "config", "user.name", "Project Owner"], cwd=proj, env=env, check=True)
+            rec = approve()
+            self.assertEqual(rec["name"], "Project Owner")
+            self.assertEqual(len(rec["previous"]), 1)
+
+            # 3. Without a commit (no identity): the table and the audit show the account alone
+            subprocess.run(["git", "config", "--unset", "user.name"], cwd=proj, env=env_noname, check=True)
+            self.assertNotIn("name", approve())
+            (proj / "tests").mkdir()
+            (proj / "tests" / "test_bye.py").write_text(
+                "import unittest\nclass TestBye(unittest.TestCase):\n"
+                "    # scenario: Bye/Says bye\n"
+                "    def test_bye(self):\n        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            r_ver = self._run("verify", "add-bye", "--cmd", f"{sys.executable} -m unittest discover -s tests", cwd=proj, env=env_noname)
+            self.assertEqual(r_ver.returncode, 0, r_ver.stderr + r_ver.stdout)
+            r_arc = self._run("archive", "add-bye", cwd=proj, env=env_noname)
+            self.assertEqual(r_arc.returncode, 0, r_arc.stderr + r_arc.stdout)
+            table = _table(r_arc.stdout)
+            self.assertIn("| Change | add-bye |", table)
+            self.assertIn(f"| Approved by | {account} |", table)
+            self.assertIn("| Verified approval | no (no session record to read) |", table)
+            self.assertTrue(any(line.startswith("| Commit | none (git identity missing") for line in table), table)
+            self.assertIn("| Deviations | 2 |", table)
+            self.assertEqual(table[-1], "| Ledger | chain intact |")
+
+            r_aud_json = self._run("ledger", "audit", "--project", str(proj), "--json", cwd=proj, env=env_noname)
+            self.assertEqual(r_aud_json.returncode, 0, r_aud_json.stderr)
+            entry = json.loads(r_aud_json.stdout)["changes"][-1]
+            self.assertEqual(entry["approved"]["user"], account)
+            self.assertNotIn("name", entry["approved"])
+            self.assertIsNone(entry["git"]["commit"])
+            r_aud = self._run("ledger", "audit", "--project", str(proj), cwd=proj, env=env_noname)
+            self.assertEqual(r_aud.returncode, 0, r_aud.stderr + r_aud.stdout)
+            self.assertEqual(
+                _cells(r_aud.stdout.splitlines()[2])[:4],
+                ["add-bye", account, entry["approved"]["time"][:16].replace("T", " "), "no"],
             )
 
 

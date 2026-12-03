@@ -7,7 +7,7 @@ Recording the user's approval of a change, checked against the user's own answer
 ## Requirements
 
 ### Requirement: Approve records exactly what was approved
-`intheloop approve <change>` SHALL validate the change with `openspec validate --strict`, then record, in `.intheloop/approvals/<change>.json` in the project: the change name, the harness the approval was read from, a SHA-256 hash for each file of the change folder, one hash over all of them, the OS user, the time, and the verification result (see below). Approve SHALL refuse a change that doesn't validate, naming OpenSpec's errors.
+`intheloop approve <change>` SHALL validate the change with `openspec validate --strict`, then record, in `.intheloop/approvals/<change>.json` in the project: the change name, the harness the approval was read from, a SHA-256 hash for each file of the change folder, one hash over all of them, the OS user, the approver's git name when git has one (see below), the time, and the verification result (see below). Approve SHALL refuse a change that doesn't validate, naming OpenSpec's errors.
 
 #### Scenario: A valid change
 - **WHEN** the agent runs `intheloop approve add-dark-mode` on a change that validates
@@ -16,6 +16,21 @@ Recording the user's approval of a change, checked against the user's own answer
 #### Scenario: An invalid change
 - **WHEN** the change fails `openspec validate --strict`
 - **THEN** approve exits non-zero, prints OpenSpec's errors, and records nothing
+
+### Requirement: The approver's name comes from git
+Approve SHALL record as `name` the name git resolves for the project, read with `git config user.name` in the project folder, so that a name set for the project counts before one set for the user. When git has no name, the record SHALL carry no `name`, and approve SHALL still succeed. Records written before the name was recorded SHALL still be read, by account only.
+
+#### Scenario: A name is set
+- **WHEN** git resolves `user.name` to `Michael Mullins` for the project
+- **THEN** the approval record holds `name: "Michael Mullins"` next to `user`, the account
+
+#### Scenario: A name set for the project
+- **WHEN** the project's own git configuration sets `user.name` to `Ada Lovelace`, and the user's global configuration says `Trial User`
+- **THEN** the record's `name` is `Ada Lovelace`
+
+#### Scenario: No name is set
+- **WHEN** git resolves no `user.name` for the project
+- **THEN** approve still succeeds, and the record holds `user` with no `name`
 
 ### Requirement: What does not void an approval
 An approval SHALL stay valid while the change files hash the same, ignoring two kinds of edit that belong to the build: the state of task checkboxes in `tasks.md` (`- [ ]` and `- [x]` hash alike), and the `## Decided without the user` section of `proposal.md`, from its heading to the next `## ` heading or the end. Any other edit to any file of the change, including adding or removing a file, SHALL void the approval.

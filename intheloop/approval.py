@@ -209,6 +209,19 @@ def _current_user() -> str:
         return "unknown"
 
 
+def git_user_name(root: pathlib.Path) -> str | None:
+    """The name git resolves for the project (`git config user.name`), or None when it has none."""
+    try:
+        proc = subprocess.run(
+            ["git", "config", "user.name"], cwd=root, capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
 def _verify_with_harness(
     root: pathlib.Path,
     change: str,
@@ -286,5 +299,8 @@ def approve_change(
         "answer_time": check.get("answer_time"),
         "previous": previous,
     }
+    git_name = git_user_name(root)
+    if git_name:
+        record["name"] = git_name
     save_record(root, change, record)
     return record

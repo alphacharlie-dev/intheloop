@@ -168,19 +168,25 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
         for m in raw_models if isinstance(m, dict)
     ]
 
+    # `name` is the approver's git name; records from before it was recorded have none
+    raw_name = app_rec.get("name")
+    approved: dict[str, Any] = {"user": app_rec.get("user")}
+    if isinstance(raw_name, str) and raw_name.strip():
+        approved["name"] = raw_name.strip()
+    approved.update(
+        time=app_rec.get("time"),
+        verified=bool(app_rec.get("verified")),
+        reason=app_rec.get("reason"),
+        session=app_rec.get("session"),
+        previous=list(app_rec.get("previous") or []),
+    )
+
     record: dict[str, Any] = {
         "type": "change",
         "project": str(root),
         "change": change,
         "hash": app_rec.get("hash"),
-        "approved": {
-            "user": app_rec.get("user"),
-            "time": app_rec.get("time"),
-            "verified": bool(app_rec.get("verified")),
-            "reason": app_rec.get("reason"),
-            "session": app_rec.get("session"),
-            "previous": list(app_rec.get("previous") or []),
-        },
+        "approved": approved,
         "archived": archived_at,
         "harness": {"name": harness_name, "version": h_ver},
         "models": models,
@@ -199,6 +205,7 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
         "intheloop": __version__,
     }
     line_no = ledger_mod.append(record)
+    chain_ok, broken_line = ledger_mod.verify_chain()
 
     notes: list[str] = []
     if git_info.get("commit") is None and git_info.get("reason"):
@@ -217,6 +224,8 @@ def archive_change(root: pathlib.Path, change: str, force_reason: str | None = N
         "archived": archived_at,
         "git": git_info,
         "ledger_line": line_no,
+        "chain": {"ok": chain_ok, "broken_line": broken_line},
+        "record": record,
         "manual": v["manual"],
         "notes": notes,
     }
@@ -235,4 +244,7 @@ def format_archive_text(result: dict[str, Any]) -> str:
         lines.append("manual checklist:")
         for item in manual:
             lines.append(f"  - {item['scenario']}: {item['check']}")
+    # Last, the ledger entry itself, for the agent to pass on in its report
+    lines.append("")
+    lines.append(ledger_mod.format_entry_table(result["record"], result["chain"]))
     return "\n".join(lines)
