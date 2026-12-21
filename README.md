@@ -334,4 +334,4 @@ Set `INTHELOOP_HOME` to keep the ledger somewhere else. You can list extra files
 
 MIT. See [LICENSE](LICENSE).
 
-I ask that intheloop not be used for military purposes.
+The MIT licence permits any use. As the author, I ask that intheloop not be used for military purposes.
